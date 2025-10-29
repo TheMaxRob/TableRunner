@@ -1,0 +1,9 @@
+# Excludes a bunch of generated images from demos and tests
+shot_overlay.png
+
+make_shot_overlay.png
+make_state_after.png
+make_state_before.png
+
+state_after.png
+state_before.png

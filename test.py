@@ -1,7 +1,7 @@
 # sample_position.py (or bottom of game.py under if __name__ == "__main__":)
 
 from Table import Table, Ball, BallType
-from Game import ShotCalculator  # adjust import path if needed
+from ShotCalculator import ShotCalculator  # adjust import path if needed
 
 def create_sample_table():
     # Shooter: choose who you are (SOLID or STRIPE). Keep this consistent with your scoring logic.

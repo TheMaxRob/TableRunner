@@ -1,6 +1,5 @@
 from Box2D import (
     b2World, b2Vec2, b2CircleShape, b2PolygonShape, b2BodyDef,
-    b2ContactListener, b2RayCastCallback
 )
 import math
 from enum import Enum

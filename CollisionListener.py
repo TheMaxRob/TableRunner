@@ -1,13 +1,22 @@
 from Box2D import b2ContactListener
 
-class CollisionListener(b2ContactListener):
-    def __init__(self):
-        b2ContactListener.__init__(self)
-        self.hit_pairs = []
+class AlwaysBounceListener(b2ContactListener):
+    def PreSolve(self, contact, old_manifold):
+        """Called just before Box2D resolves a collision."""
 
-    def BeginContact(self, contact):
-        a = contact.fixtureA.body.userData
-        b = contact.fixtureB.body.userData
-        self.hit_pairs.append((a, b))
+        # Get both fixtures
+        fixA = contact.fixtureA
+        fixB = contact.fixtureB
 
-        self.hit_pairs.append((a, b))
+        # Determine userData labels for easy filtering
+        labelA = getattr(fixA.body, "userData", None)
+        labelB = getattr(fixB.body, "userData", None)
+
+        # Skip pocket sensors or anything you don’t want to bounce
+        if any(isinstance(lbl, str) and "pocket" in lbl for lbl in (labelA, labelB)):
+            return
+
+        # --- Force contact properties ---
+        # Make contact perfectly bouncy and frictionless
+        contact.restitution = max(fixA.restitution, fixB.restitution, 0.95)
+        contact.friction = 0.0

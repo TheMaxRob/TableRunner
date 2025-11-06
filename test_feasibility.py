@@ -67,7 +67,7 @@ def run():
         for p in _pockets_6(table.width, table.height):
             ok = False
             try:
-                ok = calc.shot_is_feasible(cue, b, p)
+                ok = calc.run_table(cue, b, p)
             except TypeError:
                 # if you kept the (ok, info) return signature I suggested earlier:
                 ok, _ = calc.shot_is_feasible(cue, b, p)

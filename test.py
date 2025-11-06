@@ -96,6 +96,8 @@ def run_full_table_plan(calc: ShotCalculator, table: Table):
         made, cue_path, target_path, overrides = calc.simulate_shot(
             cue_ball_work, target_ball_work, pocket, return_paths=True, table_state=work
         )
+
+        calc.apply_overrides_in_place(work, overrides)
         print(f"Shot {i}: {'MADE' if made else 'missed'} (target #{target_ball.number})")
 
         overlay = f"run_shot_{i:02d}_{'made' if made else 'miss'}.png"

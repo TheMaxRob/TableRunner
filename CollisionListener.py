@@ -1,9 +1,7 @@
 from Box2D import b2ContactListener
 
-class AlwaysBounceListener(b2ContactListener):
+class ContactListener(b2ContactListener):
     def PreSolve(self, contact, old_manifold):
-        """Called just before Box2D resolves a collision."""
-
         # Get both fixtures
         fixA = contact.fixtureA
         fixB = contact.fixtureB

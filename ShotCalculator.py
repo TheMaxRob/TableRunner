@@ -2,11 +2,12 @@
 import copy
 from Table import Table, Ball, BallType  
 import math
-from CollisionListener import AlwaysBounceListener
-from Box2D import (
-    b2World, b2Vec2, b2CircleShape, b2PolygonShape, b2BodyDef, b2FixtureDef, 
-)
 import numpy as np
+import pymunk as pm
+from pymunk import Vec2d
+from plotting import draw_shot
+
+COLLTYPE_DEFAULT = 0
 
 class ShotCalculator:
     def __init__(self, table: Table):
@@ -156,95 +157,82 @@ class ShotCalculator:
     
     def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, return_paths=False, table_state=None):
         table_state = table_state or self.table
+        space = pm.Space()
+        space.gravity = (0,0)
+        space.damping = 0.98
         # --- local physical constants ---
-        wall_thickness = 0.05
+        table_w, table_h = table_state.width, table_state.height
         ball_radius    = 0.028575
-        pocket_radius  = 0.060
+        ball_mass      = 0.17
+        pocket_radius  = 0.06
         cue_power_mps  = 1.0
         dt             = 1.0 / 120.0
         steps          = 3000
 
-        
-        # --- build world + listener ---
-        world = b2World(gravity=(0, 0), doSleep=True)
-        listener = AlwaysBounceListener()
-        world.contactListener = listener
+        static = space.static_body
 
-        table_w, table_h = table_state.width, table_state.height
+        # Walls/Rails
+        walls = [
+            pm.Segment(static, (0,0), (table_w,0), 0.02),
+            pm.Segment(static, (0,table_h), (table_w,table_h), 0.02),
+            pm.Segment(static, (0,0), (0,table_h), 0.02),
+            pm.Segment(static, (table_w,0), (table_w,table_h), 0.02)
+        ]
 
-        # --- rails ---
-        def add_wall(x, y, w, h, label):
-            shape = b2PolygonShape(box=(w * 0.5, h * 0.5))
+        for w in walls:
+            w.elasticity = 0.95
+            w.friction   = 0.01
+        space.add(*walls)
 
-            # Define fixture with high restitution and low threshold
-            fixture_def = b2FixtureDef(
-                shape=shape,
-                density=0.0,                 # static
-                friction=0.0,                # no tangential drag
-                restitution=0.95,            # strong bounce
-            )
-
-            body = world.CreateStaticBody(position=(x, y), fixtures=fixture_def)
-            body.userData = label
-            return body
-
-
-        # Create 4 walls
-        add_wall(table_w * 0.5, 0.0,        table_w, wall_thickness, "rail_bottom")
-        add_wall(table_w * 0.5, table_h,    table_w, wall_thickness, "rail_top")
-        add_wall(0.0,           table_h*0.5, wall_thickness, table_h, "rail_left")
-        add_wall(table_w,       table_h*0.5, wall_thickness, table_h, "rail_right")
+        def create_ball(position, label, color):
+            moment = pm.moment_for_circle(ball_mass, 0, ball_radius)
+            body = pm.Body(ball_mass, moment)
+            body.position = position
+            shape = pm.Circle(body, ball_radius)
+            shape.elasticity = 0.95
+            shape.friction = 0.02
+            shape.color = color
+            shape.userData = label
+            space.add(body, shape)
+            return body, shape
 
 
-        # --- pocket capture geometry (inset inside the rails) ---
-        def _catch_center_for_corner(pocket_xy):
+        # Pocket capture geometry
+        def pocket_center_inset(pocket_xy, table_w, table_h, wall_thickness, ball_radius):
             px, py = pocket_xy
-            inset = wall_thickness * 0.5 + ball_radius * 0.8  # inside rail, near mouth
-            cx = inset if px <= 0.0 else (table_w - inset)
-            cy = inset if py <= 0.0 else (table_h - inset)
-            return cx, cy
+            inset = wall_thickness * 0.5 + ball_radius * 0.8
 
-        catch_px, catch_py = _catch_center_for_corner(pocket)
+            cx = px
+            cy = py
+
+            # Inset X if pocket lies on a vertical edge
+            if abs(px - 0.0) < 1e-6:
+                cx = inset
+            elif abs(px - table_w) < 1e-6:
+                cx = table_w - inset
+
+            # Inset Y if pocket lies on a horizontal edge
+            if abs(py - 0.0) < 1e-6:
+                cy = inset
+            elif abs(py - table_h) < 1e-6:
+                cy = table_h - inset
+
+            return (cx, cy)
+
+
+        catch_px, catch_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
         capture_r = ball_radius * 1.35  # generous "fall" radius; tune as needed
 
 
-        # --- balls ---
-        def create_ball(x, y, label):
-            body_def = b2BodyDef()
-            body_def.type = 2
-            body_def.position = (x, y)
+        cue, _ = create_ball(cue_ball.location, "cue", (255,255,255, 255))
+        target, _ = create_ball(target_ball.location, f"ball_{target_ball.number}", (0,0,255, 255))
 
-            body = world.CreateBody(body_def)
-
-            shape = b2CircleShape(radius=ball_radius)
-
-            # Define fixture with slight friction, high restitution
-            fixture_def = b2FixtureDef(
-                shape=shape,
-                density=1.0,
-                friction=0.02,
-                restitution=0.95,
-            )
-
-            body.CreateFixture(fixture_def)
-            body.userData = label
-            body.linearDamping  = 0.05
-            body.angularDamping = 0.05
-
-            return body
-
-
-        cue    = create_ball(*cue_ball.location,    label="cue")
-        target = create_ball(*target_ball.location, label="target")
-        
-        # Create rest of board state balls
-        # NOTE: This is very expensive, might need to find a better way (not sure there is one)
-        for ball in table_state.balls:
-            if ball is None: continue
-            if ball.number in (cue_ball.number, target_ball.number):
+        # --- Other table balls (non-interactive placeholders for collisions) ---
+        for b in table_state.balls:
+            if not b or b.number in (cue_ball.number, target_ball.number):
                 continue
+            create_ball(b.location, f"ball_{b.number}", (255,0,0, 255))
 
-            create_ball(*ball.location, label=ball.number)
 
         # Calculate contact point
         # 1. Draw line between pocket and ball
@@ -267,16 +255,18 @@ class ShotCalculator:
         print("Aim Vector:", aim_vector)
 
         # Step 4: apply that to cue's velocity
-        direction = b2Vec2(float(aim_vector[0]), float(aim_vector[1]))
+        direction = Vec2d(float(aim_vector[0]), float(aim_vector[1]))
         print("Direction:", direction)
-        cue.linearVelocity = direction * cue_power_mps
+        # if you already have an aim direction vector
+        cue.velocity = (aim_vector[0] * cue_power_mps, aim_vector[1] * cue_power_mps)
+
+
+        draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
 
         cue_path, target_path = [], []
 
-        for _ in range(steps):
-            world.Step(dt, 10, 10)
-            world.ClearForces()
-
+        for _ in range(900):
+            space.step(1/120)
             cue_path.append((cue.position.x, cue.position.y))
             target_path.append((target.position.x, target.position.y))
 
@@ -293,7 +283,7 @@ class ShotCalculator:
                 return True
 
             # early stop if both stopped
-            if cue.linearVelocity.length < 0.01 and target.linearVelocity.length < 0.01:
+            if cue.kinetic_energy == 0 and target.kinetic_energy == 0:
                 break
 
         # Miss: return final positions as overrides

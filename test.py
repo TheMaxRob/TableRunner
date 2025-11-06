@@ -1,7 +1,6 @@
 import copy
 from Table import Table, Ball, BallType
 from ShotCalculator import ShotCalculator
-import matplotlib.pyplot as plt
 
 
 def build_test_table():
@@ -119,6 +118,7 @@ def test_single_shot(calc, table, cue_num, target_num, pocket):
     made, cue_path, target_path, overrides = calc.simulate_shot(
         cue_ball, target_ball, pocket, return_paths=True
     )
+    
     print(f"Single Shot: {'MADE' if made else 'MISSED'} (target #{target_num})")
 
     overlay = f"single_shot_{target_num}_{'made' if made else 'miss'}.png"

@@ -1,120 +1,149 @@
-# sample_position.py (or bottom of game.py under if __name__ == "__main__":)
-
+import copy
 from Table import Table, Ball, BallType
-from ShotCalculator import ShotCalculator  # adjust import path if needed
+from ShotCalculator import ShotCalculator
 
-def create_sample_table():
-    # Shooter: choose who you are (SOLID or STRIPE). Keep this consistent with your scoring logic.
-    table = Table(shooter=BallType.SOLID)
 
-    # Convenience
-    W, H = getattr(table, "width", 2.84), getattr(table, "height", 1.42)
-    r = 0.028575   # ball radius
-    pad = 2.2*r    # extra spacing to avoid overlaps
-
-    # --- Cue ball (number 0) ---
-    # Place cue slightly left of center, mid-table
-    cue_xy = (0.55, H/2)
-    table.add_ball(Ball(cue_xy, BallType.CUE, 0))
-
-    # --- Arrange remaining balls in a neat, non-overlapping scatter on right half ---
-    # Numbers: 1–7 solids, 8 = eight, 9–15 stripes
-    # We'll lay them on a gentle grid with safe spacing
-    start_x = 1.40
-    start_y = 0.40
-    dx = 0.095       # > diameter (0.057) to avoid overlap
-    dy = 0.095
-
-    # Pre-assign ball numbers and their types
-    def ball_type(num):
-        if num == 8:
-            return BallType.EIGHT
-        return BallType.SOLID if 1 <= num <= 7 else BallType.STRIPE
-
-    # 5 columns x 3 rows (enough spots for 15 balls). Skip one cell for visual variety.
-    grid = []
-    for ci in range(5):
-        for ri in range(3):
-            grid.append((
-                min(start_x + ci*dx, W - r - pad),
-                min(start_y + ri*dy, H - r - pad),
-            ))
-
-    # Place balls 1..15
-    num = 1
-    for (x, y) in grid:
-        if num > 15:
-            break
-        # Avoid exact mid-line with a tiny stagger
-        y = y + (0.015 if num % 2 == 0 else 0.0)
-        table.add_ball(Ball((x, y), ball_type(num), num))
-        num += 1
-
-    return table
-
-def print_table_state(table: Table):
-    print("=== Current Table State ===")
-    for b in table.balls:
-        if b is None: 
-            continue
-        print(f"Ball #{b.number:>2}  {b.classification.value:>6}  at {tuple(round(v, 3) for v in b.location)}")
-
-def demo():
-    table = create_sample_table()
-    # Save the current layout
-    png_state = table.render(out_path="state.png")
-    print("Saved:", png_state)
-
-    # Simulate one shot and overlay paths
-    corners = [(0.0, 0.0), (table.width, 0.0), (0.0, table.height), (table.width, table.height)]
-    cue_ball = next(b for b in table.balls if b and b.classification == BallType.CUE)
-    first_solid = next(b for b in table.balls if b and b.classification == BallType.SOLID)
-    pocket = corners[-1]
-
-    table.render(out_path="state_before.png")
-
-    made, cue_path, target_path, overrides = table.simulate_shots(
-        cue_ball, first_solid, pocket, return_paths=True
-    )
-
-    # Save post-shot state WITHOUT mutating table, using overrides
-    table.render(out_path="state_after.png", overrides=overrides)
-    table.render_with_paths(cue_path, target_path, pocket=pocket,
-                            out_path="shot_overlay.png", overrides=overrides)
-
-    print("Shot:", "MADE" if made else "MISSED")
-
-def demo_make_shot():
+def build_test_table():
     table = Table(shooter=BallType.SOLID)
     W, H = table.width, table.height
+    r = 0.028575
 
-    # Recompute the same inset the sim uses (must match!)
+    cue = Ball((0.55, H * 0.50), BallType.CUE, 0)
+    table.add_ball(cue)
+
     wall_thickness = 0.05
-    ball_radius = 0.028575
-    inset = wall_thickness * 0.5 + ball_radius * 0.8
+    inset = wall_thickness * 0.5 + r * 0.8
+    catch_y = H - inset
+    target_A = Ball((1.35, catch_y), BallType.SOLID, 1)
+    table.add_ball(target_A)
 
-    # Target the TOP-RIGHT corner pocket (logical corner = (W, H))
-    pocket = (W, H)
-    catch_y = H - inset  # same y as capture-circle center
+    target_B = Ball((1.20, H * 0.25), BallType.SOLID, 2)
+    table.add_ball(target_B)
+    blocker_on_ct = Ball((0.90, H * 0.375), BallType.STRIPE, 10)
+    table.add_ball(blocker_on_ct)
 
-    # Place balls on a horizontal line into that pocket
-    cue_pos    = (1.20, catch_y)
-    target_pos = (W - 0.25, catch_y)
+    target_C = Ball((2.10, H * 0.70), BallType.SOLID, 3)
+    table.add_ball(target_C)
 
-    cue_ball = Ball(cue_pos, BallType.CUE, 0)
-    target_ball = Ball(target_pos, BallType.SOLID, 1)
-    table.add_ball(cue_ball); table.add_ball(target_ball)
+    table.add_ball(Ball((1.85, H * 0.35), BallType.STRIPE, 11))
+    table.add_ball(Ball((2.35, H * 0.60), BallType.STRIPE, 12))
+    table.add_ball(Ball((2.60, H * 0.20), BallType.EIGHT, 8))
+    return table
 
-    made, cue_path, target_path, overrides = table.simulate_shots(
+def build_test_2_table():
+    table = Table(shooter=BallType.SOLID)
+    W, H = table.width, table.height
+    r = 0.028575
+
+    cue = Ball((1.1054540872573853, 1.0052464008331299), BallType.CUE, 0)
+    table.add_ball(cue)
+
+    wall_thickness = 0.05
+    inset = wall_thickness * 0.5 + r * 0.8
+    catch_y = H - inset
+    #target_A = Ball((1.35, catch_y), BallType.SOLID, 1)
+    #table.add_ball(target_A)
+
+    target_B = Ball((1.20, H * 0.25), BallType.SOLID, 2)
+    table.add_ball(target_B)
+    blocker_on_ct = Ball((0.90, H * 0.375), BallType.STRIPE, 10)
+    table.add_ball(blocker_on_ct)
+
+    target_C = Ball((2.10, H * 0.70), BallType.SOLID, 3)
+    table.add_ball(target_C)
+
+    table.add_ball(Ball((1.85, H * 0.35), BallType.STRIPE, 11))
+    table.add_ball(Ball((2.35, H * 0.60), BallType.STRIPE, 12))
+    table.add_ball(Ball((2.60, H * 0.20), BallType.EIGHT, 8))
+    return table
+
+
+def _pockets_6(width, height):
+    return [
+        (0.0, 0.0),
+        (width, 0.0),
+        (0.0, height),
+        (width, height),
+        (width / 2.0, 0.0),
+        (width / 2.0, height),
+    ]
+
+def run_full_table_plan(calc: ShotCalculator, table: Table):
+    print("\n Running Table!")
+    png_state0 = table.render(out_path="run_state_0_initial.png")
+    print("Saved:", png_state0)
+
+    # Run planner
+    best_score, best_path = calc.run_table()
+    print(f"\nBest total difficulty: {best_score:.3f}")
+    if not best_path:
+        print("No feasible sequence found.")
+        return
+
+    print("Chosen sequence:")
+    for i, (cue_ball, target_ball, pocket) in enumerate(best_path, 1):
+        print(f"  {i}. cue -> {target_ball.number} ({target_ball.classification.value})  -> pocket {pocket}")
+
+    # Replay and render each shot
+    work = copy.deepcopy(table)
+    for i, (cue_ball, target_ball, pocket) in enumerate(best_path, 1):
+        cue_ball_work = next(b for b in work.balls if b and b.classification == BallType.CUE)
+        target_ball_work = work.balls[target_ball.number] if target_ball and target_ball.number is not None else None
+        if target_ball_work is None:
+            print(f"[warn] target #{target_ball.number} missing before shot {i}, skipping.")
+            continue
+
+        made, cue_path, target_path, overrides = calc.simulate_shot(
+            cue_ball_work, target_ball_work, pocket, return_paths=True, table_state=work
+        )
+        print(f"Shot {i}: {'MADE' if made else 'missed'} (target #{target_ball.number})")
+
+        overlay = f"run_shot_{i:02d}_{'made' if made else 'miss'}.png"
+        work.render_with_paths(cue_path, target_path, pocket=pocket, out_path=overlay, overrides=overrides)
+        print("  Saved overlay:", overlay)
+
+        after = f"run_state_{i:02d}_after.png"
+        work.render(out_path=after)
+        print("  Saved state:", after)
+
+    print("\nDone.")
+
+
+def test_single_shot(calc, table, cue_num, target_num, pocket):
+    print("\n=== Testing Single Shot ===")
+    cue_ball = next(b for b in table.balls if b and b.number == cue_num)
+    target_ball = next(b for b in table.balls if b and b.number == target_num)
+    print("Target:", target_num)
+
+    made, cue_path, target_path, overrides = calc.simulate_shot(
         cue_ball, target_ball, pocket, return_paths=True
     )
-    print("Shot result:", "MADE" if made else "MISSED")
+    
+    print(f"Single Shot: {'MADE' if made else 'MISSED'} (target #{target_num})")
 
-    table.render(out_path="make_state_before.png")
-    table.render(out_path="make_state_after.png", overrides=overrides)
-    table.render_with_paths(cue_path, target_path, pocket=pocket,
-                            out_path="make_shot_overlay.png", overrides=overrides)
+    overlay = f"single_shot_{target_num}_{'made' if made else 'miss'}.png"
+    table.render_with_paths(cue_path, target_path, pocket=pocket, out_path=overlay, overrides=overrides)
+    print("  Saved overlay:", overlay)
+
+    return made
+
+
+
+def main():
+    table = build_test_2_table()
+    calc = ShotCalculator(table)
+    import Box2D
+    print(Box2D.__version__)
+
+    # Choose between full run or single test
+    mode = input("Run mode (full/single)? ").strip().lower()
+    if mode == "full":
+        run_full_table_plan(calc, table)
+    else:
+        # Example: single shot from cue (0) to ball 1 toward top-right pocket
+        pockets = _pockets_6(table.width, table.height)
+        test_single_shot(calc, table, cue_num=0, target_num=2, pocket=pockets[4])  # top-right
 
 
 if __name__ == "__main__":
-    demo_make_shot()
+    main()

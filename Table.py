@@ -22,12 +22,18 @@ class Table:
         self.shooter = shooter # stripe or solid player
         self.width = 2.84
         self.height = 1.42
+        self.solids = 0
+        self.stripes = 0
 
     def add_ball(self, ball: Ball):
         if ball.number is None:
             return
         if 0 <= ball.number < 16:
             self.balls[ball.number] = ball
+        if ball.classification == BallType.SOLID:
+            self.solids += 1
+        if ball.classification == BallType.STRIPE:
+            self.stripes += 1
 
 
     def __repr__(self):

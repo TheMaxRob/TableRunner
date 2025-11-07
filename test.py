@@ -111,6 +111,8 @@ def run_full_table_plan(calc: ShotCalculator, table: Table):
     print("\nDone.")
 
 
+import datetime
+
 def test_single_shot(calc, table, cue_num, target_num, pocket):
     print("\n=== Testing Single Shot ===")
     cue_ball = next(b for b in table.balls if b and b.number == cue_num)
@@ -121,11 +123,18 @@ def test_single_shot(calc, table, cue_num, target_num, pocket):
         cue_ball, target_ball, pocket, return_paths=True
     )
     
-    print(f"Single Shot: {'MADE' if made else 'MISSED'} (target #{target_num})")
+    result = "MADE" if made else "MISSED"
+    print(f"Single Shot: {result} (target #{target_num})")
 
+    # Save overlay regardless of success/failure
     overlay = f"single_shot_{target_num}_{'made' if made else 'miss'}.png"
     table.render_with_paths(cue_path, target_path, pocket=pocket, out_path=overlay, overrides=overrides)
     print("  Saved overlay:", overlay)
+
+    # Append result to log file
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with open("shot_results.txt", "a") as f:
+        f.write(f"[{timestamp}] Target #{target_num} | Pocket {pocket} | Result: {result}\n")
 
     return made
 
@@ -144,7 +153,7 @@ def main():
     else:
         # Example: single shot from cue (0) to ball 1 toward top-right pocket
         pockets = _pockets_6(table.width, table.height)
-        test_single_shot(calc, table, cue_num=0, target_num=2, pocket=pockets[4])  # top-right
+        test_single_shot(calc, table, cue_num=0, target_num=2, pocket=pockets[0])  # top-right
 
 
 if __name__ == "__main__":

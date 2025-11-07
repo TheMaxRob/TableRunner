@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pymunk as pm
 from pymunk import Vec2d
-from plotting import draw_shot
+from plotting import draw_shot, draw_table_state
 
 COLLTYPE_DEFAULT = 0
 
@@ -15,29 +15,27 @@ class ShotCalculator:
         self.current_state = table # Might use for mutable table to denote current state
     
     def shot_is_feasible(self, cue_ball: Ball, target_ball: Ball, pocket: tuple, table_state=None):
-        print(f"Pocket at {pocket}")
         table_state = table_state or self.table
         
         cue_target = math.dist(cue_ball.location, target_ball.location)
         target_pocket = math.dist(target_ball.location, pocket)
         
         cut_deg = self.calculate_cut(cue_ball, target_ball, pocket)
-
-        # Tunable constants
+        
         BALL_R = 0.028575
         POCKET_CATCH = 0.060
 
         # Max-cut baseline and distance penalties (degrees per meter)
         A_BASE = 85.0            # up-close max cut
-        B_CUE = 25.0             # penalty per meter of cue->target
+        B_CUE = 10.0             # penalty per meter of cue->target
         C_POCKET = 20.0          # penalty per meter of target->pocket
         MIN_CUT = 15.0           # don't allow heroic 80° shot from across the table
         MAX_CUT = 85.0           # Hard limit for reasonable cut even up close
 
         # Player aim tolerance (better aim when close)
-        AIM_TOLERANCE_MAX = 10.0
+        AIM_TOLERANCE_MAX = 15.0
         AIM_TOLERANCE_MIN = 3.0
-        AIM_TOLERANCE_SLOPE = 6.0
+        AIM_TOLERANCE_SLOPE = 1.0
     
         max_cut_degrees = A_BASE - B_CUE * cue_target - C_POCKET * target_pocket
         max_cut_degrees = max(MIN_CUT, min(MAX_CUT, max_cut_degrees))
@@ -51,7 +49,7 @@ class ShotCalculator:
 
         aim_tol_degree = AIM_TOLERANCE_MAX - AIM_TOLERANCE_SLOPE * cue_target
         aim_tol_degree = max(AIM_TOLERANCE_MIN, min(AIM_TOLERANCE_MAX, aim_tol_degree))
-        if required_window_degree < aim_tol_degree:
+        if required_window_degree > aim_tol_degree:
             return False
         
         # NOTE: It's very rare for a ball to have a feasible shot on two pockets. It only really happens between two 
@@ -72,11 +70,10 @@ class ShotCalculator:
             # If any ball is within a very small distance of these lines, path is blocked
             ctDist = self.point_to_line_distance(ball.location, ctLine[0], ctLine[1])
             tpDist = self.point_to_line_distance(ball.location, tpLine[0], tpLine[1])
-            if ctDist < 1.075 * BALL_R or tpDist < 1.075 * BALL_R:
+
+            if ctDist < 2.1 * BALL_R or tpDist < 2.1 * BALL_R:
                 return False
-
         return True
-
     def point_to_line_distance(self, point, line_start, line_end):
         px, py = point
         x1, y1 = line_start
@@ -98,29 +95,53 @@ class ShotCalculator:
         return math.dist(point, (closest_x, closest_y))
 
     # Find angle from which cue ball must hit target ball to send it to the pocket
-    def angle_between(self, p1, p2):
-        return math.atan2(p2[1] - p1[1], p2[0] - p1[0])
+    def angle_between_segments(self, p1_start, p1_end, p2_start, p2_end):
+        v1x = p1_end[0] - p1_start[0]
+        v1y = p1_end[1] - p1_start[1]
+        v2x = p2_end[0] - p2_start[0]
+        v2y = p2_end[1] - p2_start[1]
+
+        len1 = math.hypot(v1x, v1y)
+        len2 = math.hypot(v2x, v2y)
+        if len1 == 0 or len2 == 0:
+            return 0.0  
+        
+        v1x /= len1
+        v1y /= len1
+        v2x /= len2
+        v2y /= len2
+
+        dot = v1x * v2x + v1y * v2y
+        dot = max(-1.0, min(1.0, dot))
+
+        angle_rad = math.acos(dot)
+        return math.degrees(angle_rad)
     
     def calculate_cut(self, cue_ball, target_ball, pocket):
-        angle_ct = self.angle_between(cue_ball.location, target_ball.location)
-        angle_tp = self.angle_between(target_ball.location, pocket)
+        cut = self.angle_between_segments(cue_ball.location, target_ball.location, target_ball.location, pocket)
+        return cut
 
-        cut = abs((angle_tp - angle_ct + math.pi) % (2*math.pi) - math.pi)
-        cut_deg = math.degrees(cut)
-        return cut_deg
 
     def determine_feasible_shots(self, table_state=None):
         table_state = table_state or self.table
         feasible_shots = []
         cue_ball = next((b for b in table_state.balls if b.classification == BallType.CUE), None)
-        
+        solids_left = sum(1 for b in table_state.balls if b and b.classification == BallType.SOLID)
+        stripes_left = sum(1 for b in table_state.balls if b and b.classification == BallType.STRIPE)
+        can_shoot_eight = (
+            (table_state.shooter == BallType.SOLID and solids_left == 0) or
+            (table_state.shooter == BallType.STRIPE and stripes_left == 0)
+        )
+
         if cue_ball:
             for ball in table_state.balls:
                 if ball is not None:
-                    if ball.classification == table_state.shooter:
-                        # Placeholder pocket positions (x, y)
+                    if ball.classification == BallType.CUE:
+                        continue
+
+                    pockets = [(0, 0), (1.42, 1.42), (1.42, 0), (2.84, 0), (0, 1.42), (2.84, 1.42)]
+                    if ball.classification == table_state.shooter or (ball.classification == BallType.EIGHT and can_shoot_eight):
                         print("checking ball:", ball.number)
-                        pockets = [(0, 0), (1.42, 1.42), (1.42, 0), (2.84, 0), (0, 1.42), (2.84, 1.42)]
                         for pocket in pockets:
                             if self.shot_is_feasible(cue_ball, ball, pocket, table_state=table_state):
                                 print("feasible shot found")
@@ -158,30 +179,28 @@ class ShotCalculator:
     def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, return_paths=False, table_state=None):
         table_state = table_state or self.table
         space = pm.Space()
-        space.gravity = (0,0)
+        space.gravity = (0, 0)
         space.damping = 0.98
-        # --- local physical constants ---
+
+        # Physical constants
         table_w, table_h = table_state.width, table_state.height
-        ball_radius    = 0.028575
-        ball_mass      = 0.17
-        pocket_radius  = 0.06
-        cue_power_mps  = 1.0
-        dt             = 1.0 / 120.0
-        steps          = 3000
+        ball_radius = 0.028575
+        ball_mass = 0.17
+        cue_power_mps = 1.0
 
         static = space.static_body
 
         # Walls/Rails
         walls = [
-            pm.Segment(static, (0,0), (table_w,0), 0.02),
-            pm.Segment(static, (0,table_h), (table_w,table_h), 0.02),
-            pm.Segment(static, (0,0), (0,table_h), 0.02),
-            pm.Segment(static, (table_w,0), (table_w,table_h), 0.02)
+            pm.Segment(static, (0, 0), (table_w, 0), 0.02),
+            pm.Segment(static, (0, table_h), (table_w, table_h), 0.02),
+            pm.Segment(static, (0, 0), (0, table_h), 0.02),
+            pm.Segment(static, (table_w, 0), (table_w, table_h), 0.02)
         ]
 
         for w in walls:
             w.elasticity = 0.95
-            w.friction   = 0.01
+            w.friction = 0.01
         space.add(*walls)
 
         def create_ball(position, label, color):
@@ -196,84 +215,117 @@ class ShotCalculator:
             space.add(body, shape)
             return body, shape
 
-
-        # Pocket capture geometry
+        # Compute pocket center inset (for fall detection)
         def pocket_center_inset(pocket_xy, table_w, table_h, wall_thickness, ball_radius):
             px, py = pocket_xy
             inset = wall_thickness * 0.5 + ball_radius * 0.8
-
-            cx = px
-            cy = py
-
-            # Inset X if pocket lies on a vertical edge
+            cx, cy = px, py
             if abs(px - 0.0) < 1e-6:
                 cx = inset
             elif abs(px - table_w) < 1e-6:
                 cx = table_w - inset
-
-            # Inset Y if pocket lies on a horizontal edge
             if abs(py - 0.0) < 1e-6:
                 cy = inset
             elif abs(py - table_h) < 1e-6:
                 cy = table_h - inset
-
             return (cx, cy)
 
-
         catch_px, catch_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
-        capture_r = ball_radius * 1.35  # generous "fall" radius; tune as needed
+        fall_radius = ball_radius * 1.35
 
+        world_balls = []
 
-        cue, _ = create_ball(cue_ball.location, "cue", (255,255,255, 255))
-        target, _ = create_ball(target_ball.location, f"ball_{target_ball.number}", (0,0,255, 255))
+        for ball in table_state.balls:
+            if ball is None:
+                world_balls.append(None)
+            else:
+                new_ball, _ = create_ball(ball.location, f"ball_{ball.number}", (255, 0, 0, 255))
+                world_balls.append(new_ball)
 
-        # --- Other table balls (non-interactive placeholders for collisions) ---
-        for b in table_state.balls:
-            if not b or b.number in (cue_ball.number, target_ball.number):
-                continue
-            create_ball(b.location, f"ball_{b.number}", (255,0,0, 255))
+        cue = world_balls[0]
+        target = world_balls[target_ball.number]
 
-
-        # Calculate contact point
-        # 1. Draw line between pocket and ball
-        # 2. Extend line by radius of ball
-        # 3. End of line should be contact point
-        
-        # Extend line from target_ball by radius
+        # Aiming Geometry
         to_pocket = np.array(pocket) - np.array(target_ball.location)
-
-        # Step 2: normalize and extend *backward* by one radius (to find where cue should contact target)
         to_pocket /= np.linalg.norm(to_pocket)
-        contact_point = np.array(target_ball.location) - to_pocket * ball_radius*2
-        print("Computed Contact Point:", contact_point)
+        # Compute direction from target → pocket
+        dir_tp = (
+            (pocket[0] - target_ball.location[0]),
+            (pocket[1] - target_ball.location[1])
+        )
+        mag_tp = math.hypot(*dir_tp)
+        dir_tp = (dir_tp[0] / mag_tp, dir_tp[1] / mag_tp)
 
+        # Dynamic constants to tune for angle corruption
+        k_angle = 0.25
+        k_speed = 0.05
+        v = cue_power_mps
 
-        # Step 3: aim vector from cue ball to this contact point
+        # Compare center-based and contact-based cut angles
+        cut_angle = self.calculate_cut(cue_ball, target_ball, pocket)
+
+        # Compute contact offset factor (usually between 1.7 and 2.0)
+        # This is necessary because angles are (seemingly) incorrectly
+        # calculated by the simulator world - the longer the shot, the 
+        # more inaccurate. This makes sense from a player perspective
+        # but is not how we want the bot to behave, so this (very hacky)
+        # solution manually tunes angles of longer shots.
+        contact_factor = 2.0 - k_angle * math.sin(cut_angle) - k_speed * v
+        contact_factor = max(1.7, min(2.0, contact_factor))
+
+        
+        contact_point = np.array(target_ball.location) - to_pocket * (ball_radius*contact_factor)
+
+        cut_contact = self.angle_between_segments(
+            cue_ball.location,
+            contact_point,
+            target_ball.location,
+            pocket
+        )
+
+        # Debugging checks for cut offsets
+        # print(f"Cut (center-based): {cut_angle:.3f}° | Cut (contact-based): {cut_contact:.3f}°")
+
+        # Physically correct contact point (1× radius offset)
+        # print(f"Cut Angle: {math.degrees(cut_angle):.2f}° | Speed: {v:.2f} m/s | "
+        # f"Contact Factor: {contact_factor:.3f} | Offset: {ball_radius*contact_factor:.4f} m")
+        # print(f"Computed Contact Point: {contact_point}")
+
+        # Aim vector from cue → contact
         aim_vector = contact_point - np.array(cue_ball.location)
         aim_vector /= np.linalg.norm(aim_vector)
-
         print("Aim Vector:", aim_vector)
 
-        # Step 4: apply that to cue's velocity
-        direction = Vec2d(float(aim_vector[0]), float(aim_vector[1]))
+        # Convert to Pymunk Vec2d
+        direction = pm.Vec2d(float(aim_vector[0]), float(aim_vector[1]))
         print("Direction:", direction)
-        # if you already have an aim direction vector
-        cue.velocity = (aim_vector[0] * cue_power_mps, aim_vector[1] * cue_power_mps)
+        print("Cue start:", cue.position, "Target:", target.position)
 
+        cue.velocity = direction * cue_power_mps
 
-        draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
+        # Debug shot visualization
+        # draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
 
+        # Step simulation
         cue_path, target_path = [], []
 
         for _ in range(900):
-            space.step(1/120)
+            space.step(1 / 120)
             cue_path.append((cue.position.x, cue.position.y))
             target_path.append((target.position.x, target.position.y))
 
-            # pocket check for target
             tx, ty = target.position.x, target.position.y
-            if math.hypot(catch_px - tx, catch_py - ty) < capture_r:
-                print("shot made")
+            if math.hypot(catch_px - tx, catch_py - ty) < fall_radius:
+                print("✅ shot made")
+                # draw_table_state(
+                #     table_state=table_state,
+                #     world_balls=world_balls,
+                #     cue_path=cue_path,
+                #     target_path=target_path,
+                #     pocket=pocket,
+                #     out_path=f"shot_visual_{target_ball.number}.png",
+                #     title=f"After Shot on #{target_ball.number}"
+                # )
                 overrides = {
                     cue_ball.number: (cue.position.x, cue.position.y),
                     target_ball.number: None
@@ -282,25 +334,38 @@ class ShotCalculator:
                     return True, cue_path, target_path, overrides
                 return True
 
-            # early stop if both stopped
             if cue.kinetic_energy == 0 and target.kinetic_energy == 0:
                 break
 
-        # Miss: return final positions as overrides
-        print("miss")
-        overrides = {
-            cue_ball.number: (cue.position.x, cue.position.y),
-            target_ball.number: (target.position.x, target.position.y)
-        }
+        print("❌miss")
+        # draw_table_state(
+        #     table_state=table_state,
+        #     world_balls=world_balls,
+        #     cue_path=cue_path,
+        #     target_path=target_path,
+        #     pocket=pocket,
+        #     out_path=f"shot_visual_{target_ball.number}.png",
+        #     title=f"After Shot on #{target_ball.number}"
+        # )
+
+        # Throw the new ball positions forward to the next table_state
+        overrides = {}
+        for i in range(len(table_state.balls), len(world_balls)):
+            if table_state.balls[i] is None:
+                overrides[i] = None
+            else:
+                overrides[i] = (world_balls[i].position.x, world_balls[i].position.y)
+
         if return_paths:
-            print("Cue Final Position:", cue.position)
-            print("Target Final Position:", target.position)
+            #print("Cue Final Position:", cue.position)
+            #print("Target Final Position:", target.position)
             return False, cue_path, target_path, overrides
-        print("Cue Final Position:", cue.position)
-        print("Target Final Position:", target.position)
+
+        #print("Cue Final Position:", cue.position)
+        #print("Target Final Position:", target.position)
         return False
 
-    # Will implement several spin options for each shot
+    # Will implement spin options for each shot
     def simulate_spins(self, cue_ball: Ball, target_ball: Ball, pocket: tuple):
         pass
 
@@ -315,7 +380,7 @@ class ShotCalculator:
             print("no feasible shots found")
             return cumulative_difficulty + remaining, path
 
-        print("feasible shots:", feasible_shots)
+        #print("feasible shots:", feasible_shots)
         best_score = float("inf")
         best_path = path
 
@@ -358,20 +423,15 @@ class ShotCalculator:
         Mutates the input table according to the given overrides from simulate_shot:
         - overrides: 
             - pos tuple => move ball to pos
-            - None      => this ball was pocked, remove from table
-        Mutates  according to overrides from simulate_shots:
-        - pos tuple => move that ball to pos
-        - None      => pocketed; remove from table
+            - None      => this ball was pocketed, remove from table
         """
         for num, pos in (overrides).items():
-            # Ensure list long enough and slot exists
             if num < 0 or num >= len(table.balls):
                 continue
             if pos is None:
                 table.balls[num] = None
             else:
                 if table.balls[num] is None:
-                    # If the slot got None (somehow), skip 
                     continue
                 table.balls[num].location = pos
 
@@ -397,7 +457,7 @@ GAME LOGIC:
 - AI that will suggest optimal shot based on current table state. Would be interesting to have like an overlay:
     - AI overlays the path to shoot the cue ball to hit the target ball and where it wants the cue ball to leave after the shot.
 - WALL BOUNCES: transpose cue ball to account for potential bank shots?
-
+- Globalize constant variables like ball_radius?
 
 COMPUTER VISION:
 - Get a real table state from a real image of a table

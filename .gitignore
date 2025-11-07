@@ -1,2 +1,5 @@
 # Excludes a bunch of generated images from demos and tests
 *.png
+__pycache__
+__pycache__/ShotCalculator.cpython-313.pyc
+__pycache__/Table.cpython-313.pyc

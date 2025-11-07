@@ -7,7 +7,7 @@ import pymunk as pm
 from pymunk import Vec2d
 from plotting import draw_shot, draw_table_state
 
-COLLTYPE_DEFAULT = 0
+pockets = [(0, 0), (1.42, 1.42), (1.42, 0), (2.84, 0), (0, 1.42), (2.84, 1.42)]
 
 class ShotCalculator:
     def __init__(self, table: Table):
@@ -139,7 +139,7 @@ class ShotCalculator:
                     if ball.classification == BallType.CUE:
                         continue
 
-                    pockets = [(0, 0), (1.42, 1.42), (1.42, 0), (2.84, 0), (0, 1.42), (2.84, 1.42)]
+                    
                     if ball.classification == table_state.shooter or (ball.classification == BallType.EIGHT and can_shoot_eight):
                         print("checking ball:", ball.number)
                         for pocket in pockets:
@@ -304,7 +304,7 @@ class ShotCalculator:
         cue.velocity = direction * cue_power_mps
 
         # Debug shot visualization
-        # draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
+        draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
 
         # Step simulation
         cue_path, target_path = [], []
@@ -315,17 +315,28 @@ class ShotCalculator:
             target_path.append((target.position.x, target.position.y))
 
             tx, ty = target.position.x, target.position.y
+            cx, cy = cue.position.x, cue.position.y
+
+            pocketed = False
+            for pocket in pockets:
+                catch_cue_px, catch_cue_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
+                if math.hypot(catch_cue_px - cx, catch_cue_py - cy) < fall_radius:
+                    print("❌ CUE POCKETED")
+                    pocketed = True
+            
+            if pocketed: break
+
             if math.hypot(catch_px - tx, catch_py - ty) < fall_radius:
                 print("✅ shot made")
-                # draw_table_state(
-                #     table_state=table_state,
-                #     world_balls=world_balls,
-                #     cue_path=cue_path,
-                #     target_path=target_path,
-                #     pocket=pocket,
-                #     out_path=f"shot_visual_{target_ball.number}.png",
-                #     title=f"After Shot on #{target_ball.number}"
-                # )
+                draw_table_state(
+                    table_state=table_state,
+                    world_balls=world_balls,
+                    cue_path=cue_path,
+                    target_path=target_path,
+                    pocket=pocket,
+                    out_path=f"shot_visual_{target_ball.number}.png",
+                    title=f"After Shot on #{target_ball.number}"
+                )
                 overrides = {
                     cue_ball.number: (cue.position.x, cue.position.y),
                     target_ball.number: None
@@ -338,15 +349,15 @@ class ShotCalculator:
                 break
 
         print("❌miss")
-        # draw_table_state(
-        #     table_state=table_state,
-        #     world_balls=world_balls,
-        #     cue_path=cue_path,
-        #     target_path=target_path,
-        #     pocket=pocket,
-        #     out_path=f"shot_visual_{target_ball.number}.png",
-        #     title=f"After Shot on #{target_ball.number}"
-        # )
+        draw_table_state(
+            table_state=table_state,
+            world_balls=world_balls,
+            cue_path=cue_path,
+            target_path=target_path,
+            pocket=pocket,
+            out_path=f"shot_visual_{target_ball.number}.png",
+            title=f"After Shot on #{target_ball.number}"
+        )
 
         # Throw the new ball positions forward to the next table_state
         overrides = {}

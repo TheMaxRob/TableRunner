@@ -3,7 +3,7 @@ from Table import Table, Ball, BallType
 from ShotCalculator import ShotCalculator
 
 
-def build_test_table():
+def build_test_table_1():
     table = Table(shooter=BallType.SOLID)
     W, H = table.width, table.height
     r = 0.028575
@@ -30,7 +30,7 @@ def build_test_table():
     table.add_ball(Ball((2.60, H * 0.20), BallType.EIGHT, 8))
     return table
 
-def build_test_2_table():
+def build_test_table_2():
     table = Table(shooter=BallType.SOLID)
     W, H = table.width, table.height
     r = 0.028575
@@ -41,8 +41,8 @@ def build_test_2_table():
     wall_thickness = 0.05
     inset = wall_thickness * 0.5 + r * 0.8
     catch_y = H - inset
-    #target_A = Ball((1.35, catch_y), BallType.SOLID, 1)
-    #table.add_ball(target_A)
+    target_A = Ball((1.35, catch_y), BallType.SOLID, 1)
+    table.add_ball(target_A)
 
     target_B = Ball((1.20, H * 0.25), BallType.SOLID, 2)
     table.add_ball(target_B)
@@ -56,6 +56,24 @@ def build_test_2_table():
     table.add_ball(Ball((2.35, H * 0.60), BallType.STRIPE, 12))
     table.add_ball(Ball((2.60, H * 0.20), BallType.EIGHT, 8))
     return table
+
+def build_test_table_3():
+    table = Table(shooter=BallType.SOLID)
+    W, H = table.width, table.height
+    r = 0.028575
+
+    cue = Ball((2.2, 0.8), BallType.CUE, 0)
+    table.add_ball(cue)
+
+    target = Ball((1.5, 0.5), BallType.SOLID, 1)
+    table.add_ball(target)
+
+    table.add_ball(Ball((1.9, 0.4), BallType.STRIPE, 11))
+    table.add_ball(Ball((2.4, 1.0), BallType.STRIPE, 12))
+    table.add_ball(Ball((0.8, 0.9), BallType.EIGHT, 8))
+    return table
+
+
 
 
 def _pockets_6(width, height):
@@ -141,7 +159,7 @@ def test_single_shot(calc, table, cue_num, target_num, pocket):
 
 
 def main():
-    table = build_test_2_table()
+    table = build_test_table_2()
     calc = ShotCalculator(table)
     import Box2D
     print(Box2D.__version__)

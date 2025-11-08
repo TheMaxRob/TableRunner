@@ -4,7 +4,7 @@ from ShotCalculator import ShotCalculator
 
 
 def build_test_table_1():
-    table = Table(shooter=BallType.SOLID)
+    table = Table(shooter=BallType.STRIPE)
     W, H = table.width, table.height
     r = 0.028575
 
@@ -14,40 +14,10 @@ def build_test_table_1():
     wall_thickness = 0.05
     inset = wall_thickness * 0.5 + r * 0.8
     catch_y = H - inset
-    target_A = Ball((1.35, catch_y), BallType.SOLID, 1)
-    table.add_ball(target_A)
+    table.add_ball(Ball((1.35, catch_y), BallType.SOLID, 1))
 
-    target_B = Ball((1.20, H * 0.25), BallType.SOLID, 2)
-    table.add_ball(target_B)
-    blocker_on_ct = Ball((0.90, H * 0.375), BallType.STRIPE, 10)
-    table.add_ball(blocker_on_ct)
-
-    target_C = Ball((2.10, H * 0.70), BallType.SOLID, 3)
-    table.add_ball(target_C)
-
-    table.add_ball(Ball((1.85, H * 0.35), BallType.STRIPE, 11))
-    table.add_ball(Ball((2.35, H * 0.60), BallType.STRIPE, 12))
-    table.add_ball(Ball((2.60, H * 0.20), BallType.EIGHT, 8))
-    return table
-
-def build_test_table_2():
-    table = Table(shooter=BallType.SOLID)
-    W, H = table.width, table.height
-    r = 0.028575
-
-    cue = Ball((1.1054540872573853, 1.0052464008331299), BallType.CUE, 0)
-    table.add_ball(cue)
-
-    wall_thickness = 0.05
-    inset = wall_thickness * 0.5 + r * 0.8
-    catch_y = H - inset
-    target_A = Ball((1.35, catch_y), BallType.SOLID, 1)
-    table.add_ball(target_A)
-
-    target_B = Ball((1.20, H * 0.25), BallType.SOLID, 2)
-    table.add_ball(target_B)
-    blocker_on_ct = Ball((0.90, H * 0.375), BallType.STRIPE, 10)
-    table.add_ball(blocker_on_ct)
+    table.add_ball(Ball((1.20, H * 0.25), BallType.SOLID, 2))
+    table.add_ball(Ball((0.90, H * 0.375), BallType.STRIPE, 10))
 
     target_C = Ball((2.10, H * 0.70), BallType.SOLID, 3)
     table.add_ball(target_C)
@@ -58,7 +28,7 @@ def build_test_table_2():
     return table
 
 def build_test_table_3():
-    table = Table(shooter=BallType.SOLID)
+    table = Table(shooter=BallType.STRIPE)
     W, H = table.width, table.height
     r = 0.028575
 
@@ -159,7 +129,7 @@ def test_single_shot(calc, table, cue_num, target_num, pocket):
 
 
 def main():
-    table = build_test_table_2()
+    table = build_test_table_1()
     calc = ShotCalculator(table)
     import Box2D
     print(Box2D.__version__)

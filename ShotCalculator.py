@@ -328,15 +328,15 @@ class ShotCalculator:
 
             if math.hypot(catch_px - tx, catch_py - ty) < fall_radius:
                 print("✅ shot made")
-                draw_table_state(
-                    table_state=table_state,
-                    world_balls=world_balls,
-                    cue_path=cue_path,
-                    target_path=target_path,
-                    pocket=pocket,
-                    out_path=f"shot_visual_{target_ball.number}.png",
-                    title=f"After Shot on #{target_ball.number}"
-                )
+                # draw_table_state(
+                #     table_state=table_state,
+                #     world_balls=world_balls,
+                #     cue_path=cue_path,
+                #     target_path=target_path,
+                #     pocket=pocket,
+                #     out_path=f"shot_visual_{target_ball.number}.png",
+                #     title=f"After Shot on #{target_ball.number}"
+                # )
                 overrides = {
                     cue_ball.number: (cue.position.x, cue.position.y),
                     target_ball.number: None
@@ -349,15 +349,15 @@ class ShotCalculator:
                 break
 
         print("❌miss")
-        draw_table_state(
-            table_state=table_state,
-            world_balls=world_balls,
-            cue_path=cue_path,
-            target_path=target_path,
-            pocket=pocket,
-            out_path=f"shot_visual_{target_ball.number}.png",
-            title=f"After Shot on #{target_ball.number}"
-        )
+        # draw_table_state(
+        #     table_state=table_state,
+        #     world_balls=world_balls,
+        #     cue_path=cue_path,
+        #     target_path=target_path,
+        #     pocket=pocket,
+        #     out_path=f"shot_visual_{target_ball.number}.png",
+        #     title=f"After Shot on #{target_ball.number}"
+        # )
 
         # Throw the new ball positions forward to the next table_state
         overrides = {}
@@ -387,8 +387,9 @@ class ShotCalculator:
 
         feasible_shots = self.determine_feasible_shots(table_state=table_state)
         if not feasible_shots:
-            remaining = len([b for b in table_state.balls if b and b.classification == table_state.shooter])
+            remaining = len([b for b in table_state.balls if b and (b.classification == table_state.shooter or b.classification == BallType.EIGHT)]) * 10
             print("no feasible shots found")
+            print("remaining balls:", remaining/10)
             return cumulative_difficulty + remaining, path
 
         #print("feasible shots:", feasible_shots)

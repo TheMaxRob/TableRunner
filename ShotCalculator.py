@@ -45,7 +45,7 @@ class ShotCalculator:
             return False
         
         tp = max(0.05, target_pocket)
-        required_window_degree = math.degrees(math.atan(POCKET_CATCH / tp))
+        required_window_degree = 2.0 + 6.0 * (tp / (tp + 0.5))
 
         aim_tol_degree = AIM_TOLERANCE_MAX - AIM_TOLERANCE_SLOPE * cue_target
         aim_tol_degree = max(AIM_TOLERANCE_MIN, min(AIM_TOLERANCE_MAX, aim_tol_degree))

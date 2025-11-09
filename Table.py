@@ -14,7 +14,20 @@ class Ball:
         
 
     def __repr__(self):
-        return f"Ball({self.classification.value}, at {self.location})"
+        return f"Ball({self.number}, at {self.location})"
+
+    def __getstate__(self):
+        # Return only safe, copyable fields
+        return {
+            'location': self.location,
+            'classification': self.classification,
+            'number': self.number
+        }
+
+    def __setstate__(self, state):
+        self.location = state['location']
+        self.classification = state['classification']
+        self.number = state['number']
 
 class Table:
     def __init__(self, shooter):
@@ -34,6 +47,25 @@ class Table:
             self.solids += 1
         if ball.classification == BallType.STRIPE:
             self.stripes += 1
+
+    def __getstate__(self):
+        # Only copy primitive attributes and balls
+        return {
+            'balls': self.balls,
+            'shooter': self.shooter,
+            'width': self.width,
+            'height': self.height,
+            'solids': self.solids,
+            'stripes': self.stripes
+        }
+
+    def __setstate__(self, state):
+        self.balls = state['balls']
+        self.shooter = state['shooter']
+        self.width = state['width']
+        self.height = state['height']
+        self.solids = state['solids']
+        self.stripes = state['stripes']
 
 
     def __repr__(self):

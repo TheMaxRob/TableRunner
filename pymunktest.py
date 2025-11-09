@@ -7,7 +7,7 @@ TABLE_W, TABLE_H = 2.84, 1.42
 BALL_RADIUS = 0.028575
 BALL_MASS   = 0.17     # ~ typical pool ball mass in kg
 
-def create_ball(space, pos, color=(255,255,255), elasticity=0.95, friction=0.02):
+def create_ball(space, pos, color=(255,255,255), elasticity=0.95, friction=0.2):
     moment = pymunk.moment_for_circle(BALL_MASS, 0, BALL_RADIUS)
     body = pymunk.Body(BALL_MASS, moment)
     body.position = pos
@@ -28,7 +28,7 @@ def create_table(space):
     ]
     for w in walls:
         w.elasticity = 0.95
-        w.friction   = 0.01
+        w.friction   = 0.075
     space.add(*walls)
 
 def run_shot():

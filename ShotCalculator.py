@@ -33,8 +33,9 @@ class ShotCalculator:
         MAX_CUT = 85.0           # Hard limit for reasonable cut even up close
 
         # Player aim tolerance (better aim when close)
+        # This definitely needs some reworking
         AIM_TOLERANCE_MAX = 15.0
-        AIM_TOLERANCE_MIN = 3.0
+        AIM_TOLERANCE_MIN = 1.5
         AIM_TOLERANCE_SLOPE = 1.0
     
         max_cut_degrees = A_BASE - B_CUE * cue_target - C_POCKET * target_pocket
@@ -141,10 +142,10 @@ class ShotCalculator:
 
                     
                     if ball.classification == table_state.shooter or (ball.classification == BallType.EIGHT and can_shoot_eight):
-                        print("checking ball:", ball.number)
+                        #print("checking ball:", ball.number)
                         for pocket in pockets:
                             if self.shot_is_feasible(cue_ball, ball, pocket, table_state=table_state):
-                                print("feasible shot found")
+                                #print("feasible shot found")
                                 feasible_shots.append((cue_ball, ball, pocket))
         return feasible_shots
 
@@ -176,7 +177,7 @@ class ShotCalculator:
             shot_difficulties[shot] = difficulty
         return shot_difficulties
     
-    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, return_paths=False, table_state=None):
+    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, power, return_paths=False, table_state=None, ):
         table_state = table_state or self.table
         space = pm.Space()
         space.gravity = (0, 0)
@@ -186,7 +187,7 @@ class ShotCalculator:
         table_w, table_h = table_state.width, table_state.height
         ball_radius = 0.028575
         ball_mass = 0.17
-        cue_power_mps = 1.0
+        cue_power_mps = power
 
         static = space.static_body
 
@@ -200,7 +201,7 @@ class ShotCalculator:
 
         for w in walls:
             w.elasticity = 0.95
-            w.friction = 0.01
+            w.friction = 0.05
         space.add(*walls)
 
         def create_ball(position, label, color):
@@ -209,7 +210,7 @@ class ShotCalculator:
             body.position = position
             shape = pm.Circle(body, ball_radius)
             shape.elasticity = 0.95
-            shape.friction = 0.02
+            shape.friction = 0.2
             shape.color = color
             shape.userData = label
             space.add(body, shape)
@@ -294,17 +295,17 @@ class ShotCalculator:
         # Aim vector from cue → contact
         aim_vector = contact_point - np.array(cue_ball.location)
         aim_vector /= np.linalg.norm(aim_vector)
-        print("Aim Vector:", aim_vector)
+        #print("Aim Vector:", aim_vector)
 
         # Convert to Pymunk Vec2d
         direction = pm.Vec2d(float(aim_vector[0]), float(aim_vector[1]))
-        print("Direction:", direction)
-        print("Cue start:", cue.position, "Target:", target.position)
+        #print("Direction:", direction)
+        #print("Cue start:", cue.position, "Target:", target.position)
 
         cue.velocity = direction * cue_power_mps
 
         # Debug shot visualization
-        draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
+        #draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
 
         # Step simulation
         cue_path, target_path = [], []
@@ -321,13 +322,13 @@ class ShotCalculator:
             for pocket in pockets:
                 catch_cue_px, catch_cue_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
                 if math.hypot(catch_cue_px - cx, catch_cue_py - cy) < fall_radius:
-                    print("❌ CUE POCKETED")
+                    #❌ CUE POCKETED")
                     pocketed = True
             
             if pocketed: break
 
             if math.hypot(catch_px - tx, catch_py - ty) < fall_radius:
-                print("✅ shot made")
+                #print("✅ shot made")
                 # draw_table_state(
                 #     table_state=table_state,
                 #     world_balls=world_balls,
@@ -337,10 +338,12 @@ class ShotCalculator:
                 #     out_path=f"shot_visual_{target_ball.number}.png",
                 #     title=f"After Shot on #{target_ball.number}"
                 # )
-                overrides = {
-                    cue_ball.number: (cue.position.x, cue.position.y),
-                    target_ball.number: None
-                }
+                overrides = {}
+                for i in range(len(table_state.balls)):
+                    if table_state.balls[i] is None or table_state.balls[i].number == target_ball.number:
+                        overrides[i] = None
+                    else:
+                        overrides[i] = (world_balls[i].position.x, world_balls[i].position.y)
                 if return_paths:
                     return True, cue_path, target_path, overrides
                 return True
@@ -348,7 +351,7 @@ class ShotCalculator:
             if cue.kinetic_energy == 0 and target.kinetic_energy == 0:
                 break
 
-        print("❌miss")
+        #print("❌miss")
         # draw_table_state(
         #     table_state=table_state,
         #     world_balls=world_balls,
@@ -361,7 +364,7 @@ class ShotCalculator:
 
         # Throw the new ball positions forward to the next table_state
         overrides = {}
-        for i in range(len(table_state.balls), len(world_balls)):
+        for i in range(len(table_state.balls)):
             if table_state.balls[i] is None:
                 overrides[i] = None
             else:
@@ -388,44 +391,47 @@ class ShotCalculator:
         feasible_shots = self.determine_feasible_shots(table_state=table_state)
         if not feasible_shots:
             remaining = len([b for b in table_state.balls if b and (b.classification == table_state.shooter or b.classification == BallType.EIGHT)]) * 10
-            print("no feasible shots found")
-            print("remaining balls:", remaining/10)
+            #print("no feasible shots found")
+            #print("remaining balls:", remaining/10)
             return cumulative_difficulty + remaining, path
 
         #print("feasible shots:", feasible_shots)
         best_score = float("inf")
         best_path = path
 
+        mps_options = [0.5, 1.0, 1.5]
+
         for cue_ball, target_ball, pocket in feasible_shots:
-            child = copy.deepcopy(table_state)
+            for power in mps_options:
+                child = copy.deepcopy(table_state)
 
-            # Rebind balls to the child state by number
-            cue_ball_child = next(b for b in child.balls if b and b.classification == BallType.CUE)
-            target_ball_child = child.balls[target_ball.number] if target_ball else None
-            if target_ball_child is None:
-                continue
+                # Rebind balls to the child state by number
+                cue_ball_child = next(b for b in child.balls if b and b.classification == BallType.CUE)
+                target_ball_child = child.balls[target_ball.number] if target_ball else None
+                if target_ball_child is None:
+                    continue
 
-            made, cue_path, target_path, overrides = self.simulate_shot(
-                cue_ball_child, target_ball_child, pocket,
-                return_paths=True, table_state=child
-            )
-            if not made:
-                continue
+                made, cue_path, target_path, overrides = self.simulate_shot(
+                    cue_ball_child, target_ball_child, pocket,
+                    return_paths=True, table_state=child, power=power
+                )
+                if not made:
+                    continue
 
-            self.apply_overrides_in_place(child, overrides=overrides)
+                self.apply_overrides_in_place(child, overrides=overrides)
 
-            shot_difficulty = self.determine_shot_difficulty(cue_ball_child, target_ball_child, pocket, table_state=table_state)
-            new_path = path + [(cue_ball_child, target_ball_child, pocket)]
+                shot_difficulty = self.determine_shot_difficulty(cue_ball_child, target_ball_child, pocket, table_state=table_state)
+                new_path = path + [(cue_ball_child, target_ball_child, pocket, power)]
 
-            total_difficulty, result_path = self.dfs(
-                child,
-                cumulative_difficulty + shot_difficulty,
-                new_path,
-            )
+                total_difficulty, result_path = self.dfs(
+                    child,
+                    cumulative_difficulty + shot_difficulty,
+                    new_path,
+                )
 
-            if total_difficulty < best_score:
-                best_score = total_difficulty
-                best_path = result_path
+                if total_difficulty < best_score:
+                    best_score = total_difficulty
+                    best_path = result_path
 
         return best_score, best_path
 

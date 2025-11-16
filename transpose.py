@@ -132,9 +132,9 @@ def debug_number_spot_visualization(patch, S, V, num_mask):
 
     debug_img = np.vstack([top, bottom])
 
-    cv.imshow("DEBUG — Number Patch Removal", debug_img)
-    cv.waitKey(0)
-    cv.destroyAllWindows()
+    #cv.imshow("DEBUG — Number Patch Removal", debug_img)
+    #cv.waitKey(0)
+    #cv.destroyAllWindows()
 
 
 

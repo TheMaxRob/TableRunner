@@ -95,6 +95,7 @@ class ShotCalculator:
 
         return math.dist(point, (closest_x, closest_y))
 
+    
     # Find angle from which cue ball must hit target ball to send it to the pocket
     def angle_between_segments(self, p1_start, p1_end, p2_start, p2_end):
         v1x = p1_end[0] - p1_start[0]
@@ -216,6 +217,57 @@ class ShotCalculator:
             space.add(body, shape)
             return body, shape
 
+        def is_in_side_pocket(x, y, table_w, table_h):
+            opening = 0.14
+            depth = 0.04
+
+            mid = table_w / 2
+
+            # bottom side pocket
+            if abs(x - mid) < opening/2 and y < depth:
+                return True
+
+            # top side pocket
+            if abs(x - mid) < opening/2 and y > table_h - depth:
+                return True
+
+            return False
+
+        def is_in_corner_pocket(x, y, table_w, table_h):
+            opening = 0.12   # ~12 cm total opening
+            depth = 0.06
+
+            pockets = {
+                "BL": (0, 0),
+                "BR": (table_w, 0),
+                "TL": (0, table_h),
+                "TR": (table_w, table_h),
+            }
+
+            # bottom-left
+            if x < opening and y < depth:
+                return True
+
+            # bottom-right
+            if x > table_w - opening and y < depth:
+                return True
+
+            # top-left
+            if x < opening and y > table_h - depth:
+                return True
+
+            # top-right
+            if x > table_w - opening and y > table_h - depth:
+                return True
+
+            return False
+
+        def is_pocketed(x, y, table_w, table_h):
+            return (
+                is_in_corner_pocket(x, y, table_w, table_h) or
+                is_in_side_pocket(x, y, table_w, table_h)
+            )
+
         # Compute pocket center inset (for fall detection)
         def pocket_center_inset(pocket_xy, table_w, table_h, wall_thickness, ball_radius):
             px, py = pocket_xy
@@ -232,7 +284,7 @@ class ShotCalculator:
             return (cx, cy)
 
         catch_px, catch_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
-        fall_radius = ball_radius * 1.35
+        fall_radius = ball_radius * 1.2
 
         world_balls = []
 
@@ -320,10 +372,9 @@ class ShotCalculator:
 
             pocketed = False
             for pocket in pockets:
-                catch_cue_px, catch_cue_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
-                if math.hypot(catch_cue_px - cx, catch_cue_py - cy) < fall_radius:
-                    #❌ CUE POCKETED")
+                if is_pocketed(tx, ty, table_w, table_h):
                     pocketed = True
+
             
             if pocketed: break
 

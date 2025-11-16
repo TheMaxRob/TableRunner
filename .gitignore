@@ -3,3 +3,5 @@
 __pycache__
 __pycache__/ShotCalculator.cpython-313.pyc
 __pycache__/Table.cpython-313.pyc
+test-images
+*.jpg

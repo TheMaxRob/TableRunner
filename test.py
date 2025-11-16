@@ -1,7 +1,7 @@
 import copy
 from Table import Table, Ball, BallType
 from ShotCalculator import ShotCalculator
-
+from transpose import transpose
 
 def build_test_table_1():
     table = Table(shooter=BallType.SOLID)
@@ -206,19 +206,10 @@ def build_test_table_cue_hits_eight_after_one():
 
 
 def main():
-    table = build_test_table_random()
+    #table = build_test_table_random()
+    table = transpose("test-images/PoolTest2.jpg", BallType.SOLID)
     calc = ShotCalculator(table)
-    import Box2D
-    print(Box2D.__version__)
-
-    # Choose between full run or single test
-    mode = input("Run mode (full/single)? ").strip().lower()
-    if mode == "full":
-        run_full_table_plan(calc, table)
-    else:
-        # Example: single shot from cue (0) to ball 1 toward top-right pocket
-        pockets = _pockets_6(table.width, table.height)
-        test_single_shot(calc, table, cue_num=0, target_num=2, pocket=pockets[0], power=1.0)  # top-right
+    run_full_table_plan(calc, table)
 
 
 if __name__ == "__main__":

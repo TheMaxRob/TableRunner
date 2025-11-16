@@ -207,7 +207,7 @@ def build_test_table_cue_hits_eight_after_one():
 
 def main():
     #table = build_test_table_random()
-    table = transpose("test-images/PoolTrain1.jpg")
+    table = transpose("PoolTrain1.jpg", BallType.SOLID)
     calc = ShotCalculator(table)
     import Box2D
     print(Box2D.__version__)

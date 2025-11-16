@@ -1,4 +1,3 @@
-# game.py
 import copy
 from Table import Table, Ball, BallType  
 import math
@@ -72,7 +71,7 @@ class ShotCalculator:
             ctDist = self.point_to_line_distance(ball.location, ctLine[0], ctLine[1])
             tpDist = self.point_to_line_distance(ball.location, tpLine[0], tpLine[1])
 
-            if ctDist < 2.1 * BALL_R or tpDist < 2.1 * BALL_R:
+            if ctDist < 2.2 * BALL_R or tpDist < 2.2 * BALL_R:
                 return False
         return True
     def point_to_line_distance(self, point, line_start, line_end):

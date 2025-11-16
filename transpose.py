@@ -132,9 +132,9 @@ def debug_number_spot_visualization(patch, S, V, num_mask):
 
     debug_img = np.vstack([top, bottom])
 
-    cv.imshow("DEBUG — Number Patch Removal", debug_img)
-    cv.waitKey(0)
-    cv.destroyAllWindows()
+    #cv.imshow("Number Patch Removal", debug_img)
+    #cv.waitKey(0)
+    #cv.destroyAllWindows()
 
 
 
@@ -247,13 +247,13 @@ def warp_point(Hmat, pt):
     return warped[0][0]  # (x,y)
 
 
-def transpose_balls(img, balls, corners):
+def transpose_balls(img, balls, corners, shooter):
     TABLE_LONG = 2.84
     TABLE_SHORT = 1.42
     W, H = 800, 1600  # warped table size for homography
 
     Hmat = get_homography(corners, W, H)
-    table = Table(shooter=BallType.STRIPE)
+    table = Table(shooter=shooter)
 
     # For debugging: base frames
     orig_base = img.copy()
@@ -315,11 +315,11 @@ def order_corners(pts):
     return rect
 
     
-def transpose(path):
+def transpose(path, shooter):
     img = cv.imread(path)
     corners, table_mask = find_table(img)
     print("Corners:", corners)
     balls = detect_balls(img, corners)
     print("Balls Detected:", balls)
-    table = transpose_balls(img, balls, corners)
+    table = transpose_balls(img, balls, corners, shooter=shooter)
     return table

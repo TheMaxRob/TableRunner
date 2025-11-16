@@ -1,7 +1,7 @@
 import copy
 from Table import Table, Ball, BallType
 from ShotCalculator import ShotCalculator
-
+from transpose import transpose
 
 def build_test_table_1():
     table = Table(shooter=BallType.SOLID)
@@ -206,7 +206,8 @@ def build_test_table_cue_hits_eight_after_one():
 
 
 def main():
-    table = build_test_table_random()
+    #table = build_test_table_random()
+    table = transpose("test-images/PoolTrain1.jpg")
     calc = ShotCalculator(table)
     import Box2D
     print(Box2D.__version__)

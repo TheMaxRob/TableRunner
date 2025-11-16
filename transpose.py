@@ -271,9 +271,9 @@ def transpose_balls(img, balls, corners):
 
         if kind == BallType.CUE:
             print("cue ball stored")
-            ball = Ball((mx, my,), kind, 0)
+            ball = Ball((my, mx,), kind, 0)
         else:
-            ball = Ball((mx, my), kind, i+1)
+            ball = Ball((my, mx), kind, i+1)
         table.add_ball(ball)
         print(f"Ball {i}: img=({x},{y}), warped=({wx:.2f},{wy:.2f}), meters=({mx:.3f},{my:.3f}), type={kind}")
 

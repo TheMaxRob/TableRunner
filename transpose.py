@@ -29,7 +29,7 @@ def find_table(img):
     return corners, mask
 
 
-def mask_table_region(img, corners, shrink_px=40):
+def mask_table_region(img, corners, shrink_px=1000):
     """
     Make two masks:
       - table_mask: full table
@@ -40,7 +40,7 @@ def mask_table_region(img, corners, shrink_px=40):
     cv.fillPoly(table_mask, [corners.astype(np.int32)], 255)
 
     # Erode to avoid rails & pocket/shadow edges
-    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (shrink_px, shrink_px))
+    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (100, 100))
     inner_mask = cv.erode(table_mask, kernel)
 
     # Table-only image (full mask, not eroded)
@@ -93,128 +93,119 @@ def mask_pockets(mask, corners):
 
     return mask
 
+def too_close_to_edge(x, y, min_dist_px, corners):
+    # Distance from (x,y) to polygon edges
+    for i in range(len(corners)):
+        p1 = corners[i]
+        p2 = corners[(i + 1) % len(corners)]
+
+        # Line distance formula
+        dist = abs((p2[1] - p1[1]) * x -
+                   (p2[0] - p1[0]) * y +
+                   p2[0]*p1[1] - p2[1]*p1[0]) / \
+               np.hypot(p2[1] - p1[1], p2[0] - p1[0])
+
+        if dist < min_dist_px:
+            return True
+
+    return False
 
 def detect_balls_all_blobs(img, corners):
     # Mask table region
-    table_only, table_mask, inner_mask = mask_table_region(img, corners, shrink_px=40)
+    table_only, table_mask, inner_mask = mask_table_region(img, corners, shrink_px=1000)
 
     hsv = cv.cvtColor(table_only, cv.COLOR_BGR2HSV)
+    H, S, V = cv.split(hsv)
 
-    # VERY WIDE felt range
-    lower_blue = np.array([70, 20, 20])
-    upper_blue = np.array([150, 255, 255])
-    felt = cv.inRange(hsv, lower_blue, upper_blue)
+    # Felt range mask (NOTE: your H-range is wrong; see below)
+    felt = (H >= 100) & (H <= 110)
+
+    # Create color debug vis
+    debug_vis = np.zeros_like(table_only)  # 3-channel image
+    debug_vis[felt] = (0, 255, 0)
+
+    # cv.imshow("Felt Debug", debug_vis)
+    # cv.waitKey(0)
+    # cv.destroyAllWindows()
 
     # Anything not blue is candidate blob
-    non_blue = cv.bitwise_not(felt)
+    non_blue = cv.bitwise_not(felt.astype(np.uint8)*255)
+
 
     # Restrict to inner table
     non_blue = cv.bitwise_and(non_blue, non_blue, mask=inner_mask)
+    cv.imshow("Felt Debug", non_blue)
+    cv.waitKey(0)
+    cv.destroyAllWindows()
 
-    # REMOVE POCKETS HERE
+    # Remove pockets
     non_blue = mask_pockets(non_blue, corners)
+    cv.imshow("Felt Debug", non_blue)
+    cv.waitKey(0)
 
     # Morphology to unify blobs
     kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (13,13))
     clean = cv.morphologyEx(non_blue, cv.MORPH_OPEN, kernel)
     clean = cv.morphologyEx(clean, cv.MORPH_CLOSE, kernel)
+    
 
     # Find all blobs
     contours, _ = cv.findContours(clean, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-
+    
     detected = []
     out = img.copy()
 
     for c in contours:
-        (x, y), r = cv.minEnclosingCircle(c)
-        x, y, r = int(x), int(y), int(r)
+        (blob_x, blob_y), blob_r = cv.minEnclosingCircle(c)
+        blob_x, blob_y, blob_r = int(blob_x), int(blob_y), int(blob_r)
 
-        if inner_mask[y, x] != 0 and r > 15:
-            detected.append((x, y, r))
-            cv.circle(out, (x, y), r, (0,255,0), 2)
-            cv.circle(out, (x, y), 3, (0,0,255), -1)
+        if not too_close_to_edge(blob_x, blob_y, 100, corners):
+            if blob_r < 25: 
+                continue
+            
+            y1 = int(blob_y - 1.5*blob_r)
+            y2 = int(blob_y + 1.5*blob_r)
+            x1 = int(blob_x - 1.5*blob_r)
+            x2 = int(blob_x + 1.5*blob_r)
+            patch = img[y1:y2, x1:x2]
+            
+            gray_patch = cv.cvtColor(patch, cv.COLOR_BGR2GRAY)
+            gray_patch = cv.GaussianBlur(gray_patch, (9, 9), 2)
+            
+            expected_min = max(int(blob_r * 0.4), 8)
+            expected_max = min(int(blob_r * 1.5), 80)
 
-    print(f"Detected {len(detected)} blobs after removing pockets.")
+            circles = cv.HoughCircles(
+                gray_patch,
+                cv.HOUGH_GRADIENT,
+                dp=1.2,
+                minDist=int(blob_r * 0.8),
+                param1=80,   
+                param2=40,
+                minRadius=expected_min,
+                maxRadius=expected_max
+            )
+
+            if circles is not None:
+                for circle in circles[0]:
+                    cx_patch, cy_patch, cr = circle
+                    cx_patch, cy_patch, cr = int(cx_patch), int(cy_patch), int(cr)
+                    
+                    # Convert patch coords to image coords
+                    cx_img = x1 + cx_patch
+                    cy_img = y1 + cy_patch
+                    
+                    detected.append((cx_img, cy_img, cr))
+                    
+                    cv.circle(out, (cx_img, cy_img), cr, (0,255,0), 2)
+                    cv.circle(out, (cx_img, cy_img), 3, (0,0,255), -1)
+            else:
+                # If no circles found, just use the blob center
+                detected.append((blob_x, blob_y, blob_r))
+                cv.circle(out, (blob_x, blob_y), blob_r, (255,0,0), 2)
+        print(f"Detected {len(detected)} blobs after removing pockets.")
 
     cv.imshow("ALL BLOBS (POCKETS REMOVED)", out)
-    cv.waitKey(0)
-    cv.destroyAllWindows()
-
-    return detected
-
-
-def detect_balls(img, corners):
-
-    table_only, table_mask, inner_mask = mask_table_region(img, corners, shrink_px=40)
-    hsv = cv.cvtColor(table_only, cv.COLOR_BGR2HSV)
-
-    # 1. Narrow felt mask
-    # Felt-blue region
-    lower_blue = np.array([92, 40, 40])
-
-    felt = cv.inRange(hsv, lower_blue, upper_blue)
-    upper_blue = np.array([112, 190, 200])
-    H = hsv[:,:,0].astype(np.int16)
-    S = hsv[:,:,1]
-    V = hsv[:,:,2]
-
-    # hue distance from felt-blue
-    felt_hue = 100
-    hue_diff = np.abs(H - felt_hue)
-    hue_diff = np.minimum(hue_diff, 180 - hue_diff)
-
-    # Conditions for ball pixels
-    color_not_felt = (hue_diff > 15)       # different color than blue felt
-    bright_or_dark = (V > 110) | (V < 70)  # cue ball / 8-ball / stripe band
-    moderate_saturation = (S > 40)         # many balls have S=40–80
-
-    likely_ball = (
-        ((color_not_felt & moderate_saturation) |
-        bright_or_dark)
-        & (felt == 0)
-    )
-
-    blob_region = np.uint8(likely_ball) * 255
-
-    felt = cv.inRange(hsv, lower_blue, upper_blue)
-
-    # 2. Likely ball pixel = non-felt & (bright OR saturated OR very dark)
-    S = hsv[:,:,1]
-    V = hsv[:,:,2]
-    likely_ball = ((S > 60) | (V > 120) | (V < 80)) & (felt == 0)
-    blob_region = np.uint8(likely_ball) * 255
-
-    # Restrict to inner table
-    blob_region = cv.bitwise_and(blob_region, blob_region, mask=inner_mask)
-
-    # 3. Morphology cleanup
-    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (9,9))
-    clean = cv.morphologyEx(blob_region, cv.MORPH_OPEN, kernel)
-    clean = cv.morphologyEx(clean, cv.MORPH_CLOSE, kernel)
-
-    # 4. Contours
-    contours, _ = cv.findContours(clean, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-
-    detected = []
-    out = img.copy()
-
-    # Dynamic area range (fallback)
-    area_list = [cv.contourArea(c) for c in contours]
-    median_area = np.median(area_list) if area_list else 3000
-
-    min_area = median_area * 0.8
-    max_area = median_area * 2.4
-
-    for c in contours:
-        area = cv.contourArea(c)
-        if area < min_area or area > max_area:
-            continue
-
-        (x, y), r = cv.minEnclosingCircle(c)
-        detected.append((int(x), int(y), int(r)))
-        cv.circle(out, (int(x), int(y)), int(r), (0,255,0), 2)
-
-    cv.imshow("Blob Detected Balls", out)
     cv.waitKey(0)
     cv.destroyAllWindows()
 
@@ -267,51 +258,74 @@ def debug_number_spot_visualization(patch, S, V, num_mask):
 
 
 def classify_ball(img, x, y, r):
-    # Shrink radius to avoid shadows/pockets
-    r = int(r * 0.95)
+    r = int(r * 0.9)  # shrink patch to avoid background
     h, w = img.shape[:2]
 
-    x1, x2 = max(0, x-r), min(w, x+r)
-    y1, y2 = max(0, y-r), min(h, y+r)
+    x1, x2 = max(0, x - r), min(w, x + r)
+    y1, y2 = max(0, y - r), min(h, y + r)
     patch = img[y1:y2, x1:x2]
 
     if patch.size == 0:
         return BallType.SOLID
 
-    patch = center_crop(patch, frac=0.65)
-
     hsv = cv.cvtColor(patch, cv.COLOR_BGR2HSV)
     H, S, V = cv.split(hsv)
 
-    # --- Eight ball ---
-    dark_mask = (V < 120) & (S < 100)
-    if np.mean(dark_mask) > 0.35:
+    # Eight ball
+    dark_ratio = np.mean((V < 110) & (S < 90))
+    if dark_ratio > 0.45:
         return BallType.EIGHT
 
-    # --- Detect number circle for solids ---
-    num_mask = remove_number_spot(S, V)
-    debug_number_spot_visualization(patch, S, V, num_mask)
 
+    # Cue ball
+    cue_mask = (V > 180) & (S < 70)
+    cue_ratio = np.mean(cue_mask)
 
-    white_mask = (S < 90) & (V > 150)
-
-    if num_mask is not None:
-        white_mask[num_mask == 255] = False
-
-    white_ratio = np.mean(white_mask)
-
-    # --- Cue ball ---
-    if white_ratio > 0.55:
+    if cue_ratio > 0.55:
         return BallType.CUE
 
-    # --- Stripe: white band + color ---
-    has_white_band = white_ratio > 0.15
-    has_color_body = np.mean((S > 80) & (V > 80)) > 0.10
 
-    if has_white_band and has_color_body:
+    # Define ball colors
+    color_ranges = {
+        "yellow":  ((20, 35),),
+        "blue":    ((100, 130),),
+        "red":     ((0, 10), (170, 180)),  # wraparound hues
+        "orange":  ((10, 20),),
+        "green":   ((55, 85),),
+        "purple":  ((135, 160),),
+        "maroon":  ((160, 175),),
+    }
+
+    # Determine dominant color
+    best_color = None
+    best_ratio = 0
+
+    for color, ranges in color_ranges.items():
+        mask = np.zeros_like(H, dtype=bool)
+
+        for (low, high) in ranges:
+            mask |= (H >= low) & (H <= high)
+
+        ratio = np.mean(mask)
+
+        if ratio > best_ratio:
+            best_ratio = ratio
+            best_color = color
+
+    # If no color dominates assume solid
+    if best_color is None:
+        return BallType.SOLID
+
+
+    # Solids have 70–95% of pixels in their hue range (theoretically)
+    # Stripes have ~20–45%
+
+    if best_ratio > 0.60:
+        # Solid ball
+        return BallType.SOLID
+    else:
+        # Stripe ball
         return BallType.STRIPE
-
-    return BallType.SOLID
 
 
 def build_felt_mask(hsv, table_mask):
@@ -406,6 +420,7 @@ def transpose_balls(img, balls, corners, shooter):
     topdown_debug = np.zeros((H, W, 3), dtype=np.uint8)  
 
     for i, (x, y, r) in enumerate(balls):
+
         kind = classify_ball(img, x, y, r)
 
         # Warp from original image → top-down pixels
@@ -425,23 +440,23 @@ def transpose_balls(img, balls, corners, shooter):
 
         # DEBUG VISUALIZATION
 
-        # # Draw each ball on a top-down canvas
-        # tx = int(wx)
-        # ty = int(wy)
-        # cv.circle(topdown_debug, (tx, ty), 15, (0, 255, 255), 2)
-        # cv.putText(topdown_debug, f"{i}", (tx - 10, ty - 20),
-        #            cv.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+        # Draw each ball on a top-down canvas
+        tx = int(wx)
+        ty = int(wy)
+        cv.circle(topdown_debug, (tx, ty), 15, (0, 255, 255), 2)
+        cv.putText(topdown_debug, f"{i}", (tx - 10, ty - 20),
+                   cv.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
 
-        # # See which ball is being considered
-        # dbg_orig = orig_base.copy()
-        # cv.circle(dbg_orig, (int(x), int(y)), int(r), (0, 255, 0), 2)
-        # cv.putText(dbg_orig, f"id {i} {kind.name}",
-        #            (int(x) - 40, int(y) - int(r) - 10),
-        #            cv.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+        # See which ball is being considered
+        dbg_orig = orig_base.copy()
+        cv.circle(dbg_orig, (int(x), int(y)), int(r), (0, 255, 0), 2)
+        cv.putText(dbg_orig, f"id {i} {kind.name}",
+                   (int(x) - 40, int(y) - int(r) - 10),
+                   cv.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
-        # cv.imshow("Original - current ball", dbg_orig)
-        # #cv.imshow("Top-down debug (all balls)", topdown_debug)
-        # cv.waitKey(0)
+        cv.imshow("Original - current ball", dbg_orig)
+        #cv.imshow("Top-down debug (all balls)", topdown_debug)
+        cv.waitKey(0)
 
     return table
 
@@ -466,6 +481,5 @@ def transpose(path, shooter):
     corners, table_mask = find_table(img)
     print("Corners:", corners)
     balls = detect_balls_all_blobs(img, corners)
-    print("Balls Detected:", balls)
     table = transpose_balls(img, balls, corners, shooter=shooter)
     return table

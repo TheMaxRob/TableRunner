@@ -1,6 +1,8 @@
 import cv2 as cv
 import numpy as np
 from Table import Table, Ball, BallType
+from ultralytics import YOLO
+from BallCorrector import BallCorrector
 
 def find_table(img):
     hsv = cv.cvtColor(img, cv.COLOR_BGR2HSV)
@@ -159,51 +161,51 @@ def detect_balls_all_blobs(img, corners):
         (blob_x, blob_y), blob_r = cv.minEnclosingCircle(c)
         blob_x, blob_y, blob_r = int(blob_x), int(blob_y), int(blob_r)
 
-        if not too_close_to_edge(blob_x, blob_y, 100, corners):
-            if blob_r < 25: 
-                continue
-            
-            y1 = int(blob_y - 1.5*blob_r)
-            y2 = int(blob_y + 1.5*blob_r)
-            x1 = int(blob_x - 1.5*blob_r)
-            x2 = int(blob_x + 1.5*blob_r)
-            patch = img[y1:y2, x1:x2]
-            
-            gray_patch = cv.cvtColor(patch, cv.COLOR_BGR2GRAY)
-            gray_patch = cv.GaussianBlur(gray_patch, (9, 9), 2)
-            
-            expected_min = max(int(blob_r * 0.4), 8)
-            expected_max = min(int(blob_r * 1.5), 80)
+        #if not too_close_to_edge(blob_x, blob_y, 10, corners):
+        if blob_r < 25: 
+            continue
+        
+        y1 = int(blob_y - 1.5*blob_r)
+        y2 = int(blob_y + 1.5*blob_r)
+        x1 = int(blob_x - 1.5*blob_r)
+        x2 = int(blob_x + 1.5*blob_r)
+        patch = img[y1:y2, x1:x2]
+        
+        gray_patch = cv.cvtColor(patch, cv.COLOR_BGR2GRAY)
+        gray_patch = cv.GaussianBlur(gray_patch, (9, 9), 2)
+        
+        expected_min = max(int(blob_r * 0.4), 8)
+        expected_max = min(int(blob_r * 1.5), 80)
 
-            circles = cv.HoughCircles(
-                gray_patch,
-                cv.HOUGH_GRADIENT,
-                dp=1.2,
-                minDist=int(blob_r * 0.8),
-                param1=80,   
-                param2=40,
-                minRadius=expected_min,
-                maxRadius=expected_max
-            )
+        circles = cv.HoughCircles(
+            gray_patch,
+            cv.HOUGH_GRADIENT,
+            dp=1.2,
+            minDist=int(blob_r * 0.8),
+            param1=80,   
+            param2=40,
+            minRadius=35,
+            maxRadius=expected_max
+        )
 
-            if circles is not None:
-                for circle in circles[0]:
-                    cx_patch, cy_patch, cr = circle
-                    cx_patch, cy_patch, cr = int(cx_patch), int(cy_patch), int(cr)
-                    
-                    # Convert patch coords to image coords
-                    cx_img = x1 + cx_patch
-                    cy_img = y1 + cy_patch
-                    
-                    detected.append((cx_img, cy_img, cr))
-                    
-                    cv.circle(out, (cx_img, cy_img), cr, (0,255,0), 2)
-                    cv.circle(out, (cx_img, cy_img), 3, (0,0,255), -1)
-            else:
-                # If no circles found, just use the blob center
-                detected.append((blob_x, blob_y, blob_r))
-                cv.circle(out, (blob_x, blob_y), blob_r, (255,0,0), 2)
-        print(f"Detected {len(detected)} blobs after removing pockets.")
+        if circles is not None:
+            for circle in circles[0]:
+                cx_patch, cy_patch, cr = circle
+                cx_patch, cy_patch, cr = int(cx_patch), int(cy_patch), int(cr)
+                
+                # Convert patch coords to image coords
+                cx_img = x1 + cx_patch
+                cy_img = y1 + cy_patch
+                
+                detected.append((cx_img, cy_img, cr))
+                
+                cv.circle(out, (cx_img, cy_img), cr, (0,255,0), 2)
+                cv.circle(out, (cx_img, cy_img), 3, (0,0,255), -1)
+        else:
+            # If no circles found, just use the blob center
+            detected.append((blob_x, blob_y, blob_r))
+            cv.circle(out, (blob_x, blob_y), blob_r, (255,0,0), 2)
+    print(f"Detected {len(detected)} blobs after removing pockets.")
 
     cv.imshow("ALL BLOBS (POCKETS REMOVED)", out)
     cv.waitKey(0)
@@ -212,88 +214,106 @@ def detect_balls_all_blobs(img, corners):
     return detected
 
 
-def debug_number_spot_visualization(patch, S, V, num_mask):
-    """
-    Opens a window showing:
-    - original patch
-    - detected number spot
-    - mask of number spot
-    - white mask before/after removal
-    """
-
-    # ORIGINAL PATCH
-    orig = patch.copy()
-
-    # VERY BRIGHT WHITE-SPOT MASK (raw)
-    raw_white_spot = ((V > 200) & (S < 80)).astype(np.uint8) * 255
-    raw_white_spot_color = cv.cvtColor(raw_white_spot, cv.COLOR_GRAY2BGR)
-
-    # NUMBER MASK COLORED
-    if num_mask is not None:
-        num_mask_color = cv.cvtColor(num_mask, cv.COLOR_GRAY2BGR)
-        num_mask_color = cv.applyColorMap(num_mask_color, cv.COLORMAP_JET)
-    else:
-        num_mask_color = np.zeros_like(orig)
-
-    # WHITE MASK BEFORE REMOVAL
-    white_mask_before = ((S < 90) & (V > 170)).astype(np.uint8) * 255
-    white_before_color = cv.cvtColor(white_mask_before, cv.COLOR_GRAY2BGR)
-
-    # WHITE MASK AFTER REMOVAL
-    white_mask_after = white_mask_before.copy()
-    if num_mask is not None:
-        white_mask_after[num_mask == 255] = 0
-    white_after_color = cv.cvtColor(white_mask_after, cv.COLOR_GRAY2BGR)
-
-    # STACK VISUALIZATIONS
-    top = np.hstack([orig, raw_white_spot_color])
-    bottom = np.hstack([num_mask_color, cv.applyColorMap(white_after_color, cv.COLORMAP_HOT)])
-
-    debug_img = np.vstack([top, bottom])
-
-    #cv.imshow("Number Patch Removal", debug_img)
-    #cv.waitKey(0)
-    #cv.destroyAllWindows()
-
-
 
 def classify_ball(img, x, y, r):
-    r = int(r * 0.9)  # shrink patch to avoid background
-    h, w = img.shape[:2]
 
-    x1, x2 = max(0, x - r), min(w, x + r)
-    y1, y2 = max(0, y - r), min(h, y + r)
+    
+    
+    # Run YOLO detection on patch
+    # model = YOLO("models/ball_classifier.pt")
+    # results = model.predict(
+    #     patch, 
+    #     conf=0.15,      # Lower confidence threshold
+    #     iou=0.5,
+    #     imgsz=640,      # Match training size
+    #     verbose=False
+    # )
+    
+    # # Check for detections
+    # if results and results[0].boxes and len(results[0].boxes) > 0:
+    #     # Get highest confidence detection
+    #     best_box = max(results[0].boxes, key=lambda b: b.conf[0])
+    #     cls_id = int(best_box.cls[0])
+    #     class_name = model.names[cls_id]
+    #     conf = float(best_box.conf[0])
+        
+    #     print(f"Detected: {class_name} (conf: {conf:.2f})")
+        
+    #     # Map to BallType
+    #     if class_name == "cue" or class_name == "00Ball":
+    #         return BallType.CUE
+    #     elif class_name == "08Ball" or class_name == "black":
+    #         return BallType.EIGHT
+    #     elif class_name == "stripe":
+    #         return BallType.STRIPE
+    #     elif class_name == "solid":
+    #         return BallType.SOLID
+    #     elif class_name in ["09Ball", "10Ball", "11Ball", "12Ball", "13Ball", "14Ball", "15Ball"]:
+    #         return BallType.STRIPE
+    #     elif class_name in ["01Ball", "02Ball", "03Ball", "04Ball", "05Ball", "06Ball", "07Ball"]:
+    #         return BallType.SOLID
+    #     else:
+    #         print(f"Unknown class: {class_name}, falling back to HSV")
+    # else:
+    #     print("No results from YOLO")
+    
+    h, w = img.shape[:2]
+    # Fallback to HSV classification
+    x1, x2 = max(0, int(x - r)), min(w, int(x + r))  
+    y1, y2 = max(0, int(y - r)), min(h, int(y + r))
     patch = img[y1:y2, x1:x2]
 
-    if patch.size == 0:
-        return BallType.SOLID
+    # Compute circle center relative to patch
+    cx = x - x1
+    cy = y - y1
+
+    # Create circular mask
+    circle_mask = np.zeros((patch.shape[0], patch.shape[1]), dtype=np.uint8)
+    cv.circle(circle_mask, (int(cx), int(cy)), int(r), 255, -1)
+    circle_pixels = circle_mask == 255
+
+    # Convert to HSV
+    hsv = cv.cvtColor(patch, cv.COLOR_BGR2HSV)
+    H, S, V = cv.split(hsv)
+
+    # Example: eight-ball detection using circle only
+    dark_ratio = np.mean(((V < 110) & (S < 90))[circle_pixels])
+    cue_ratio  = np.mean(((V > 180) & (S < 70))[circle_pixels])
 
     hsv = cv.cvtColor(patch, cv.COLOR_BGR2HSV)
     H, S, V = cv.split(hsv)
 
     # Eight ball
-    dark_ratio = np.mean((V < 110) & (S < 90))
-    if dark_ratio > 0.45:
+    #dark_ratio = np.mean((V < 110) & (S < 90))
+    print("dark_ratio:", dark_ratio)
+    if dark_ratio > 0.35:
         return BallType.EIGHT
 
-
     # Cue ball
-    cue_mask = (V > 180) & (S < 70)
-    cue_ratio = np.mean(cue_mask)
-
+    #cue_mask = (V > 180) & (S < 70)
+    #cue_ratio = np.mean(cue_mask)
+    print("cue_ratio:", cue_ratio)
     if cue_ratio > 0.55:
         return BallType.CUE
 
-
-    # Define ball colors
     color_ranges = {
-        "yellow":  ((20, 35),),
-        "blue":    ((100, 130),),
-        "red":     ((0, 10), (170, 180)),  # wraparound hues
-        "orange":  ((10, 20),),
-        "green":   ((55, 85),),
-        "purple":  ((135, 160),),
-        "maroon":  ((160, 175),),
+        "yellow":  (
+            (10, 30, 105, 200),   # H low, H high, S low, S high
+        ),
+        "blue":    (
+            (95, 125, 70, 255),
+        ),
+        "red":     (
+            (0, 10, 120, 255),   # lower red
+            (150, 179, 120, 255) # upper red wraparound
+        ),
+        "orange":  (
+            (10, 20, 100, 255),
+        ),
+        "green": (
+            (85, 110, 25, 255), 
+        ),
+        "purple": ((115, 155, 20, 200),),
     }
 
     # Determine dominant color
@@ -303,8 +323,9 @@ def classify_ball(img, x, y, r):
     for color, ranges in color_ranges.items():
         mask = np.zeros_like(H, dtype=bool)
 
-        for (low, high) in ranges:
-            mask |= (H >= low) & (H <= high)
+        for (h_low, h_high, s_low, s_high) in ranges:
+            mask |= ((H >= h_low) & (H <= h_high) &
+                    (S >= s_low) & (S <= s_high))
 
         ratio = np.mean(mask)
 
@@ -312,20 +333,16 @@ def classify_ball(img, x, y, r):
             best_ratio = ratio
             best_color = color
 
-    # If no color dominates assume solid
     if best_color is None:
+        print("no dominant color detected")
         return BallType.SOLID
+    
+    if best_ratio < 0.25 and cue_ratio > 0.2:
+        return BallType.CUE
 
+    print("Best color:", best_color, "Ratio:", best_ratio)
 
-    # Solids have 70–95% of pixels in their hue range (theoretically)
-    # Stripes have ~20–45%
-
-    if best_ratio > 0.60:
-        # Solid ball
-        return BallType.SOLID
-    else:
-        # Stripe ball
-        return BallType.STRIPE
+    return BallType.SOLID if best_ratio > 0.50 else BallType.STRIPE
 
 
 def build_felt_mask(hsv, table_mask):
@@ -415,9 +432,9 @@ def transpose_balls(img, balls, corners, shooter):
     Hmat = get_homography(corners, W, H)
     table = Table(shooter=shooter)
 
-    # For debugging: base frames
+    # For debugging
     orig_base = img.copy()
-    topdown_debug = np.zeros((H, W, 3), dtype=np.uint8)  
+    topdown_debug = np.zeros((H, W, 3), dtype=np.uint8)
 
     for i, (x, y, r) in enumerate(balls):
 
@@ -455,7 +472,6 @@ def transpose_balls(img, balls, corners, shooter):
                    cv.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
         cv.imshow("Original - current ball", dbg_orig)
-        #cv.imshow("Top-down debug (all balls)", topdown_debug)
         cv.waitKey(0)
 
     return table
@@ -481,5 +497,59 @@ def transpose(path, shooter):
     corners, table_mask = find_table(img)
     print("Corners:", corners)
     balls = detect_balls_all_blobs(img, corners)
-    table = transpose_balls(img, balls, corners, shooter=shooter)
+    
+    table = transpose_balls_interactive(img, balls, corners, shooter=shooter)
     return table
+
+
+def correct_ball_classifications(img, balls_with_types):
+    """
+    Show interactive UI for correcting ball classifications.
+    
+    Args:
+        img: Original image
+        balls_with_types: list of (x, y, r, ball_type)
+    
+    Returns:
+        corrected list of (x, y, r, ball_type)
+    """
+    corrector = BallCorrector(img, balls_with_types)
+    corrected_balls = corrector.run()
+    return corrected_balls
+
+
+# Example usage in your transpose_balls function:
+def transpose_balls_interactive(img, balls, corners, shooter):
+    """Modified version with interactive correction"""
+    TABLE_LONG = 2.84
+    TABLE_SHORT = 1.42
+    W, H = 800, 1600
+    
+    # First, classify all balls automatically
+    balls_with_types = []
+    for x, y, r in balls:
+        kind = classify_ball(img, x, y, r)
+        balls_with_types.append((x, y, r, kind))
+    
+    # Show interactive correction UI
+    print("\nReview and correct ball classifications...")
+    print("Left click: cycle type | Right click: delete | 'q': done")
+    corrected_balls = correct_ball_classifications(img, balls_with_types)
+    
+    # Now build the Table object with corrected classifications
+    Hmat = get_homography(corners, W, H)
+    table = Table(shooter=shooter)
+    
+    for i, (x, y, r, kind) in enumerate(corrected_balls):
+        wx, wy = warp_point(Hmat, (x, y))
+        mx = (wx / W) * TABLE_SHORT
+        my = (wy / H) * TABLE_LONG
+        
+        if kind == BallType.CUE:
+            ball = Ball((my, mx), kind, 0)
+        else:
+            ball = Ball((my, mx), kind, i+1)
+        table.add_ball(ball)
+    
+    return table
+

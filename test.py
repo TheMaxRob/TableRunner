@@ -207,7 +207,7 @@ def build_test_table_cue_hits_eight_after_one():
 
 def main():
     table = build_test_table_random()
-    table = transpose("test-images/PoolTrain1.jpg", BallType.SOLID)
+    table = transpose("test-images/PoolTrain2.jpg", BallType.SOLID)
     print(table)
     #table = build_test_table_random()
     calc = ShotCalculator(table)

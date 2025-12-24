@@ -4,7 +4,6 @@ import math
 import numpy as np
 import pymunk as pm
 from pymunk import Vec2d
-from plotting import draw_shot, draw_table_state
 
 pockets = [(0, 0), (1.42, 1.42), (1.42, 0), (2.84, 0), (0, 1.42), (2.84, 1.42)]
 
@@ -12,7 +11,33 @@ class ShotCalculator:
     def __init__(self, table: Table):
         self.table = table
         self.current_state = table # Might use for mutable table to denote current state
+        self.space = pm.Space()
+        self.space.gravity = (0, 0)
+        self.space.damping = 0.98
+
+        static = self.space.static_body
+        # Walls/Rails
+        walls = [
+            pm.Segment(static, (0, 0), (table.width, 0), 0.02),
+            pm.Segment(static, (0, table.height), (table.width, table.height), 0.02),
+            pm.Segment(static, (0, 0), (0, table.height), 0.02),
+            pm.Segment(static, (table.width, 0), (table.width, table.height), 0.02)
+        ]
+
+        for w in walls:
+            w.elasticity = 0.95
+            w.friction = 0.05
+        self.space.add(*walls)
     
+    def clear_space(self):
+        for shape in list(self.space.shapes):
+            if shape.body != self.space.static_body:
+                self.space.remove(shape)
+        
+        for body in list(self.space.bodies):
+            self.space.remove(body)
+
+        
     def shot_is_feasible(self, cue_ball: Ball, target_ball: Ball, pocket: tuple, table_state=None):
         table_state = table_state or self.table
         
@@ -141,7 +166,7 @@ class ShotCalculator:
 
                     
                     if ball.classification == table_state.shooter or (ball.classification == BallType.EIGHT and can_shoot_eight):
-                        #print("checking ball:", ball.number)
+                        print("checking ball:", ball.number)
                         for pocket in pockets:
                             if self.shot_is_feasible(cue_ball, ball, pocket, table_state=table_state):
                                 #print("feasible shot found")
@@ -176,32 +201,14 @@ class ShotCalculator:
             shot_difficulties[shot] = difficulty
         return shot_difficulties
     
-    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, power, return_paths=False, table_state=None, ):
-        table_state = table_state or self.table
-        space = pm.Space()
-        space.gravity = (0, 0)
-        space.damping = 0.98
-
+    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, power, return_paths=False, table_state=None):
+        table_state = table_state or self.table     
+        self.clear_space()
         # Physical constants
         table_w, table_h = table_state.width, table_state.height
         ball_radius = 0.028575
         ball_mass = 0.17
         cue_power_mps = power
-
-        static = space.static_body
-
-        # Walls/Rails
-        walls = [
-            pm.Segment(static, (0, 0), (table_w, 0), 0.02),
-            pm.Segment(static, (0, table_h), (table_w, table_h), 0.02),
-            pm.Segment(static, (0, 0), (0, table_h), 0.02),
-            pm.Segment(static, (table_w, 0), (table_w, table_h), 0.02)
-        ]
-
-        for w in walls:
-            w.elasticity = 0.95
-            w.friction = 0.05
-        space.add(*walls)
 
         def create_ball(position, label, color):
             moment = pm.moment_for_circle(ball_mass, 0, ball_radius)
@@ -212,7 +219,7 @@ class ShotCalculator:
             shape.friction = 0.2
             shape.color = color
             shape.userData = label
-            space.add(body, shape)
+            self.space.add(body, shape)
             return body, shape
 
         # Compute pocket center inset (for fall detection)
@@ -310,7 +317,7 @@ class ShotCalculator:
         cue_path, target_path = [], []
 
         for _ in range(900):
-            space.step(1 / 120)
+            self.space.step(1 / 120)
             cue_path.append((cue.position.x, cue.position.y))
             target_path.append((target.position.x, target.position.y))
 
@@ -378,7 +385,7 @@ class ShotCalculator:
         #print("Target Final Position:", target.position)
         return False
 
-    # Will implement spin options for each shot
+    # Will implement spin options for each shot (back, forward, english)
     def simulate_spins(self, cue_ball: Ball, target_ball: Ball, pocket: tuple):
         pass
 
@@ -484,7 +491,4 @@ COMPUTER VISION:
     - Distinguishing cue ball? Probably needs a separate check for white color detection or something.
     - How to determine table boundaries from a picture that might have perspective distortion? 
         - Have to do some kind of perspective transform to get a top-down view or something.
-
-        
-
 """

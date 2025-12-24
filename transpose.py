@@ -95,7 +95,13 @@ def mask_pockets(mask, corners):
 
     return mask
 
+def point_in_polygon(x, y, corners):
+    """Check if point (x,y) is inside the polygon defined by corners"""
+    return cv.pointPolygonTest(np.array(corners, dtype=np.float32), (x, y), False) >= 0
+
+
 def too_close_to_edge(x, y, min_dist_px, corners):
+    
     # Distance from (x,y) to polygon edges
     for i in range(len(corners)):
         p1 = corners[i]
@@ -161,51 +167,53 @@ def detect_balls_all_blobs(img, corners):
         (blob_x, blob_y), blob_r = cv.minEnclosingCircle(c)
         blob_x, blob_y, blob_r = int(blob_x), int(blob_y), int(blob_r)
 
-        #if not too_close_to_edge(blob_x, blob_y, 10, corners):
-        if blob_r < 25: 
-            continue
-        
-        y1 = int(blob_y - 1.5*blob_r)
-        y2 = int(blob_y + 1.5*blob_r)
-        x1 = int(blob_x - 1.5*blob_r)
-        x2 = int(blob_x + 1.5*blob_r)
-        patch = img[y1:y2, x1:x2]
-        
-        gray_patch = cv.cvtColor(patch, cv.COLOR_BGR2GRAY)
-        gray_patch = cv.GaussianBlur(gray_patch, (9, 9), 2)
-        
-        expected_min = max(int(blob_r * 0.4), 8)
-        expected_max = min(int(blob_r * 1.5), 80)
+        if point_in_polygon(blob_x, blob_y, corners):
+            if blob_r < 25: 
+                continue
+            
+            y1 = int(blob_y - 1.5*blob_r)
+            y2 = int(blob_y + 1.5*blob_r)
+            x1 = int(blob_x - 1.5*blob_r)
+            x2 = int(blob_x + 1.5*blob_r)
+            patch = img[y1:y2, x1:x2]
+            cv.imshow("Patch", patch)
+            cv.waitKey(0)
+            cv.destroyAllWindows()
+            gray_patch = cv.cvtColor(patch, cv.COLOR_BGR2GRAY)
+            gray_patch = cv.GaussianBlur(gray_patch, (9, 9), 2)
+            
+            expected_min = max(int(blob_r * 0.4), 8)
+            expected_max = min(int(blob_r * 1.5), 80)
 
-        circles = cv.HoughCircles(
-            gray_patch,
-            cv.HOUGH_GRADIENT,
-            dp=1.2,
-            minDist=int(blob_r * 0.8),
-            param1=80,   
-            param2=40,
-            minRadius=35,
-            maxRadius=expected_max
-        )
+            circles = cv.HoughCircles(
+                gray_patch,
+                cv.HOUGH_GRADIENT,
+                dp=1.2,
+                minDist=int(blob_r * 0.8),
+                param1=80,   
+                param2=40,
+                minRadius=35,
+                maxRadius=expected_max
+            )
 
-        if circles is not None:
-            for circle in circles[0]:
-                cx_patch, cy_patch, cr = circle
-                cx_patch, cy_patch, cr = int(cx_patch), int(cy_patch), int(cr)
-                
-                # Convert patch coords to image coords
-                cx_img = x1 + cx_patch
-                cy_img = y1 + cy_patch
-                
-                detected.append((cx_img, cy_img, cr))
-                
-                cv.circle(out, (cx_img, cy_img), cr, (0,255,0), 2)
-                cv.circle(out, (cx_img, cy_img), 3, (0,0,255), -1)
-        else:
-            # If no circles found, just use the blob center
-            detected.append((blob_x, blob_y, blob_r))
-            cv.circle(out, (blob_x, blob_y), blob_r, (255,0,0), 2)
-    print(f"Detected {len(detected)} blobs after removing pockets.")
+            if circles is not None:
+                for circle in circles[0]:
+                    cx_patch, cy_patch, cr = circle
+                    cx_patch, cy_patch, cr = int(cx_patch), int(cy_patch), int(cr)
+                    
+                    # Convert patch coords to image coords
+                    cx_img = x1 + cx_patch
+                    cy_img = y1 + cy_patch
+                    
+                    detected.append((cx_img, cy_img, cr))
+                    
+                    cv.circle(out, (cx_img, cy_img), cr, (0,255,0), 2)
+                    cv.circle(out, (cx_img, cy_img), 3, (0,0,255), -1)
+            else:
+                # If no circles found, just use the blob center
+                detected.append((blob_x, blob_y, blob_r))
+                cv.circle(out, (blob_x, blob_y), blob_r, (255,0,0), 2)
+        print(f"Detected {len(detected)} blobs after removing pockets.")
 
     cv.imshow("ALL BLOBS (POCKETS REMOVED)", out)
     cv.waitKey(0)

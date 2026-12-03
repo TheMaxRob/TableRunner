@@ -129,8 +129,8 @@ def _pockets_6(width, height):
         (width, 0.0),
         (0.0, height),
         (width, height),
-        (width/2.0, 0.0),
-        (width/2.0, height),
+        (width/2.0, -0.04),
+        (width/2.0, height+0.04),
     ]
 
 def _ball_color(ball):
@@ -144,7 +144,7 @@ def _ball_color(ball):
 def _draw_table(ax, width, height, use_six_pockets=True):
     ax.add_patch(Rectangle((0,0), width, height,
                            linewidth=2, edgecolor="#2b2b2b", facecolor="#0b5d2a"))
-    pockets = _pockets_6(width, height) if use_six_pockets else [(0,0),(width,0),(0,height),(width,height)]
+    pockets = _pockets_6(width, height) # if use_six_pockets else [(0,0),(width,0),(0,height),(width,height)]
     for (px,py) in pockets:
         ax.add_patch(Circle((px,py), POCKET_RADIUS, color="#111111"))
     return pockets

@@ -157,26 +157,29 @@ class ShotCalculator:
         """
         import math
 
-        # Distances
-        cue_to_target = math.dist(cue_ball.location, target_ball.location)
-        target_to_pocket = math.dist(target_ball.location, pocket)
+        # Distances - floor in case they somehow get to 0 and mess up multiplication
+        cue_to_target = max(0.01, math.dist(cue_ball.location, target_ball.location))
+        target_to_pocket = max(0.01, math.dist(target_ball.location, pocket))
 
-        # Heuristic difficulty score (smaller is easier)
-        # Extremely basic difficulty calculation for now for proof of concept
-        difficulty = cue_to_target + (target_to_pocket * 0.75)
-        return difficulty
+        # Difficulty is a function of distance and angle. This is to say,
+        # a short shot with 80+ degree cut isn't all that bad, but a long
+        # shot across the table with a 60 degree cut is very hard
+        distance_difficulty = cue_to_target + (target_to_pocket * 0.5)
+        cut = self.calculate_cut(cue_ball, target_ball, pocket)
 
-    def simulate_feasible_shots(self, table_state=None):
-        table_state = table_state or self.table
-        feasible_shots = self.determine_feasible_shots(table_state)
-        shot_difficulties = {}
-        for shot in feasible_shots:
-            cue_ball, target_ball, pocket = shot
-            difficulty = self.determine_shot_difficulty(cue_ball, target_ball, pocket)
-            shot_difficulties[shot] = difficulty
-        return shot_difficulties
+        return distance_difficulty * cut
+
+    # def simulate_feasible_shots(self, table_state=None):
+    #     table_state = table_state or self.table
+    #     feasible_shots = self.determine_feasible_shots(table_state)
+    #     shot_difficulties = {}
+    #     for shot in feasible_shots:
+    #         cue_ball, target_ball, pocket = shot
+    #         difficulty = self.determine_shot_difficulty(cue_ball, target_ball, pocket)
+    #         shot_difficulties[shot] = difficulty
+    #     return shot_difficulties
     
-    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, power, return_paths=False, table_state=None, ):
+    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, power: float, return_paths=False, table_state=None):
         table_state = table_state or self.table
         space = pm.Space()
         space.gravity = (0, 0)
@@ -389,7 +392,7 @@ class ShotCalculator:
 
         feasible_shots = self.determine_feasible_shots(table_state=table_state)
         if not feasible_shots:
-            remaining = len([b for b in table_state.balls if b and (b.classification == table_state.shooter or b.classification == BallType.EIGHT)]) * 10
+            remaining = len([b for b in table_state.balls if b and (b.classification == table_state.shooter or b.classification == BallType.EIGHT)]) * 100
             #print("no feasible shots found")
             #print("remaining balls:", remaining/10)
             return cumulative_difficulty + remaining, path
@@ -411,13 +414,20 @@ class ShotCalculator:
                     continue
 
                 made, cue_path, target_path, overrides = self.simulate_shot(
-                    cue_ball_child, target_ball_child, pocket,
-                    return_paths=True, table_state=child, power=power
-                )
+                    cue_ball_child,
+                    target_ball_child,
+                    pocket,
+                    power,
+                    return_paths=True,
+                    table_state=child,
+                ) # type: ignore
                 if not made:
                     continue
 
                 self.apply_overrides_in_place(child, overrides=overrides)
+                # We need to account for difficulty spikes other than simple distance + angle.
+                # Ex. DFS figured out it could bank the target ball off another ball with extreme
+                # precision, but soft angle to turn an impossible shot into an 'easy' shot.
 
                 shot_difficulty = self.determine_shot_difficulty(cue_ball_child, target_ball_child, pocket, table_state=table_state)
                 new_path = path + [(cue_ball_child, target_ball_child, pocket, power)]
@@ -458,33 +468,6 @@ class ShotCalculator:
 """
 TODO:
 GAME LOGIC:
-- Implement actual feasibility logic in determine_shot_is_feasible
-    - Need to change from angle simulation to path between ball and pocket
-- Flesh out difficulty calculation in determine_shot_difficulty
-- Expand simulate_shot to handle more complexities: 
-    - Collision with other balls (currently only works for cue and target ball)
-    - Spin
-    - How to prune this decision tree? Currently we are exploring a huge number of possibilities. 
-        - feasibility check will help here, but engine to decide which shots might be out of scope. Will look into it.
-    - Account for different power levels of shots, where the ball might fan out in different ways.
-        - This increases complexity a ton, discrete power levels probably.
-    - Discard shots that pocket the cue ball
-    - Keep a world simulation in the Table object so we can simulate all balls, not just cue and target
 
-- AI that will suggest optimal shot based on current table state. Would be interesting to have like an overlay:
-    - AI overlays the path to shoot the cue ball to hit the target ball and where it wants the cue ball to leave after the shot.
-- WALL BOUNCES: transpose cue ball to account for potential bank shots?
-- Globalize constant variables like ball_radius?
-
-COMPUTER VISION:
-- Get a real table state from a real image of a table
-    - OpenCV can probably help with ball detection & classification, but might be interesting to do it myself.
-        - Edge detection for stripe ball detection, can also check for number if possible
-    - Determine ball locations via image processing
-    - Distinguishing cue ball? Probably needs a separate check for white color detection or something.
-    - How to determine table boundaries from a picture that might have perspective distortion? 
-        - Have to do some kind of perspective transform to get a top-down view or something.
-
-        
-
+- Precisely banking off other balls for combination shots is NOT EASY!
 """

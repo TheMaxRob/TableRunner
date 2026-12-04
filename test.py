@@ -134,8 +134,13 @@ def run_full_table_plan(calc: ShotCalculator, table: Table):
             print(f"[warn] target #{target_ball.number} missing before shot {i}, skipping.")
             continue
 
-        made, cue_path, target_path, overrides = calc.simulate_shot(
-            cue_ball_work, target_ball_work, pocket, return_paths=True, table_state=work, power=power
+        made, cue_path, target_path, overrides, is_combo_shot = calc.simulate_shot(
+            cue_ball_work,
+            target_ball_work,
+            pocket,
+            power,
+            return_paths=True,
+            table_state=work,
         )
 
         calc.apply_overrides_in_place(work, overrides)
@@ -160,8 +165,12 @@ def test_single_shot(calc, table, cue_num, target_num, pocket, power):
     target_ball = next(b for b in table.balls if b and b.number == target_num)
     print("Target:", target_num)
 
-    made, cue_path, target_path, overrides = calc.simulate_shot(
-        cue_ball, target_ball, power, pocket, return_paths=True
+    made, cue_path, target_path, overrides, is_combo_shot = calc.simulate_shot(
+        cue_ball,
+        target_ball,
+        pocket,
+        power,
+        return_paths=True,
     )
     
     result = "MADE" if made else "MISSED"

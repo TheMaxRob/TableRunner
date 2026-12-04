@@ -1,6 +1,7 @@
 import copy
 from Table import Table, Ball, BallType  
 import math
+from typing import Literal, overload
 import numpy as np
 import pymunk as pm
 from pymunk import Vec2d
@@ -165,7 +166,7 @@ class ShotCalculator:
         # a short shot with 80+ degree cut isn't all that bad, but a long
         # shot across the table with a 60 degree cut is very hard
         distance_difficulty = cue_to_target + (target_to_pocket * 0.5)
-        cut = self.calculate_cut(cue_ball, target_ball, pocket)
+        cut = self.calculate_cut(cue_ball, target_ball, pocket) / 10 # so the cut isn't weighted so heavily
 
         return distance_difficulty * cut
 
@@ -179,7 +180,41 @@ class ShotCalculator:
     #         shot_difficulties[shot] = difficulty
     #     return shot_difficulties
     
-    def simulate_shot(self, cue_ball: Ball, target_ball: Ball, pocket, power: float, return_paths=False, table_state=None):
+    # These overrides are because this can sometimes return different responses
+    @overload
+    def simulate_shot(
+        self,
+        cue_ball: Ball,
+        target_ball: Ball,
+        pocket,
+        power: float,
+        return_paths: Literal[True],
+        table_state=None,
+        is_final_path=False
+    ) -> tuple[bool, list, list, dict, bool]: ...
+
+    @overload
+    def simulate_shot(
+        self,
+        cue_ball: Ball,
+        target_ball: Ball,
+        pocket,
+        power: float,
+        return_paths: Literal[False] = False,
+        table_state=None,
+        is_final_path=False
+    ) -> tuple[bool, bool]: ...
+
+    def simulate_shot(
+        self,
+        cue_ball: Ball,
+        target_ball: Ball,
+        pocket,
+        power: float,
+        return_paths: bool = False,
+        table_state=None,
+        is_final_path=False
+    ) -> tuple[bool, list, list, dict, bool] | tuple[bool, bool]:
         table_state = table_state or self.table
         space = pm.Space()
         space.gravity = (0, 0)
@@ -242,11 +277,11 @@ class ShotCalculator:
             if ball is None:
                 world_balls.append(None)
             else:
-                new_ball, _ = create_ball(ball.location, f"ball_{ball.number}", (255, 0, 0, 255))
-                world_balls.append(new_ball)
+                new_ball, shape = create_ball(ball.location, f"ball_{ball.number}", (255, 0, 0, 255))
+                world_balls.append((new_ball, shape))
 
-        cue = world_balls[0]
-        target = world_balls[target_ball.number]
+        world_cue = world_balls[0][0]
+        world_target = world_balls[target_ball.number][0]
 
         # Aiming Geometry
         to_pocket = np.array(pocket) - np.array(target_ball.location)
@@ -297,35 +332,38 @@ class ShotCalculator:
         # Aim vector from cue → contact
         aim_vector = contact_point - np.array(cue_ball.location)
         aim_vector /= np.linalg.norm(aim_vector)
-        #print("Aim Vector:", aim_vector)
 
         # Convert to Pymunk Vec2d
         direction = pm.Vec2d(float(aim_vector[0]), float(aim_vector[1]))
-        #print("Direction:", direction)
-        #print("Cue start:", cue.position, "Target:", target.position)
+        world_cue.velocity = direction * cue_power_mps
 
-        cue.velocity = direction * cue_power_mps
-
-        # Debug shot visualization
-        #draw_shot(cue.position, target.position, pocket, contact_point, aim_vector)
+        if is_final_path: 
+            print("Cue start:", world_cue.position, "Target:", world_target.position)
+            print("Aim Vector:", aim_vector)
+            print("Direction:", direction)
+            # debug shot visualization
+            draw_shot(world_cue.position, world_target.position, pocket, contact_point, aim_vector)
+        
 
         # Step simulation
         cue_path, target_path = [], []
-
+        target_ball_in_motion = False
+        cue_combo = False
+        target_combo = False
+        is_combo_shot = False
+        target_ball_name = f"ball_{target_ball.number}"
         for _ in range(900):
             space.step(1 / 120)
-            cue_path.append((cue.position.x, cue.position.y))
-            target_path.append((target.position.x, target.position.y))
+            cue_path.append((world_cue.position.x, world_cue.position.y))
+            target_path.append((world_target.position.x, world_target.position.y))
 
-            tx, ty = target.position.x, target.position.y
-            cx, cy = cue.position.x, cue.position.y
+            tx, ty = world_target.position.x, world_target.position.y
+            cx, cy = world_cue.position.x, world_cue.position.y
 
             pocketed = False
             for pocket in pockets:
                 catch_cue_px, catch_cue_py = pocket_center_inset(pocket, table_w, table_h, 0.05, ball_radius)
-                if math.hypot(catch_cue_px - cx, catch_cue_py - cy) < fall_radius:
-                    #❌ CUE POCKETED")
-                    pocketed = True
+                if math.hypot(catch_cue_px - cx, catch_cue_py - cy) < fall_radius: pocketed = True
             
             if pocketed: break
 
@@ -345,14 +383,55 @@ class ShotCalculator:
                     if table_state.balls[i] is None or table_state.balls[i].number == target_ball.number:
                         overrides[i] = None
                     else:
-                        overrides[i] = (world_balls[i].position.x, world_balls[i].position.y)
+                        overrides[i] = (world_balls[i][0].position.x, world_balls[i][0].position.y)
                 if return_paths:
-                    return True, cue_path, target_path, overrides
-                return True
+                    return True, cue_path, target_path, overrides, is_combo_shot
+                return True, is_combo_shot
 
-            if cue.kinetic_energy == 0 and target.kinetic_energy == 0:
-                break
+            # If no balls are rolling, end simulation.
+            # If any ball other than the cue or target is rolling AND
+            # target is rolling, that means we have hit target but 
+            noMotion = True
+            for world_ball in world_balls:
+                if not world_ball: continue
+                ball, shape = world_ball
+                if ball.kinetic_energy != 0: noMotion = False
+                # If this is the target ball, check whether it has started moving
+                if shape.userData == target_ball_name and ball.kinetic_energy != 0 and not target_ball_in_motion: 
+                    print("target_ball_in_motion: True!")
+                    target_ball_in_motion = True
 
+                # If not, if this ball is in motion and the target is already in motion, this is a combo shot. We will return this
+                # so the difficulty measure can account for this difficulty spike.
+                # This actually doesn't help though unless we know WHICH ball hit this ball between the cue and the target. Becuase
+                # if the cue hits another ball AFTER hitting the target, we don't actually care
+
+                # Difficulty increase if the target hits another ball OR the cue hits another ball BEFORE hitting the target.
+                # so if target_ball_in_motion = False, and another ball starts rolling, difficulty spike.
+                # if target_ball_in_motion = True, we need to check whether the cue or target is closer, which tells us which ball
+                # struck this ball. Then we can add it to a bank of already-checked balls. This isn't perfectly robust because of 
+                # a case where the cue ball hits the extra ball and then the target hits it afterwards, but that would be very rare.
+                if ( ball.kinetic_energy != 0 
+                    and shape.userData != target_ball_name 
+                    and shape.userData != "ball_0"
+                ):
+                    if target_ball_in_motion == False and not cue_combo:
+                        print("cue hit another ball, combo shot detected!")
+                        is_combo_shot = True
+                        cue_combo = True
+                    else:
+                        # target has already been hit - is the cue or target closer?
+                        cue_dist = math.dist(world_cue.position, ball.position)
+                        target_dist = math.dist(world_target.position, ball.position)
+                        # if target is closer, this is a combo shot!
+                        if (cue_dist >= target_dist and not target_combo):
+                            print("target hit another ball, combo shot detected!")
+                            target_combo = True
+                            is_combo_shot = True
+            if noMotion: break
+
+
+        # If we get this far, the shot has missed (this is rare but can happen)
         #print("❌miss")
         # draw_table_state(
         #     table_state=table_state,
@@ -370,23 +449,23 @@ class ShotCalculator:
             if table_state.balls[i] is None:
                 overrides[i] = None
             else:
-                overrides[i] = (world_balls[i].position.x, world_balls[i].position.y)
+                overrides[i] = (world_balls[i][0].position.x, world_balls[i][0].position.y)
 
         if return_paths:
             #print("Cue Final Position:", cue.position)
             #print("Target Final Position:", target.position)
-            return False, cue_path, target_path, overrides
+            return False, cue_path, target_path, overrides, is_combo_shot
 
         #print("Cue Final Position:", cue.position)
         #print("Target Final Position:", target.position)
-        return False
+        return False, is_combo_shot
 
     # Will implement spin options for each shot
     def simulate_spins(self, cue_ball: Ball, target_ball: Ball, pocket: tuple):
         pass
 
 
-    def dfs(self, table_state=None, cumulative_difficulty=0, path=None):
+    def dfs(self, table_state=None, cumulative_difficulty: float = 0.0, path=None):
         table_state = table_state or self.table
         path = path or []
 
@@ -413,23 +492,39 @@ class ShotCalculator:
                 if target_ball_child is None:
                     continue
 
-                made, cue_path, target_path, overrides = self.simulate_shot(
+                made, cue_path, target_path, overrides, is_combo_shot = self.simulate_shot(
                     cue_ball_child,
                     target_ball_child,
                     pocket,
                     power,
                     return_paths=True,
                     table_state=child,
-                ) # type: ignore
+                # ) # type: ignore
+                )
                 if not made:
                     continue
 
                 self.apply_overrides_in_place(child, overrides=overrides)
                 # We need to account for difficulty spikes other than simple distance + angle.
                 # Ex. DFS figured out it could bank the target ball off another ball with extreme
-                # precision, but soft angle to turn an impossible shot into an 'easy' shot.
+                # precision but soft angle to turn an impossible shot into an 'easy' shot.
+
+                # Something like a 'precision' metric, like how tight of a window do you actually have 
+                # to make this shot go in. But I think that would require simulating different angles
+                # to see whether they work or not, such as in the above case. Tough problem.
+
+                # One simple solution for now could be to just check whether any other balls were touched
+                # by the cue or the target ball during the shot, which is a big difficulty spike.
+
+                # There's an interesting balance to be had regarding running the table. Our dfs optimizes for a one-turn run,
+                # but in some cases that would require a series of barely possible shots all in a row, whereas there may
+                # have been a simple route that cleared all but one ball, which is surely a better recommendation. I'm not sure
+                # how exactly to handle this programatically other than just fine-tuning the penalty for a ball left on the table.
+
+                # Penalty for: cue ball moves a ball BEFORE hitting the target, or target moves any ball at any time.
 
                 shot_difficulty = self.determine_shot_difficulty(cue_ball_child, target_ball_child, pocket, table_state=table_state)
+                if is_combo_shot: shot_difficulty *= 3 # I made up this hard-coded multiplier
                 new_path = path + [(cue_ball_child, target_ball_child, pocket, power)]
 
                 total_difficulty, result_path = self.dfs(
